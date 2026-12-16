@@ -1,0 +1,1 @@
+Put your NSFW-classifier .tflite file in this folder, named exactly nsfw_model.tflite. Until then, image scanning stays off and only text/keyword blocking runs.
