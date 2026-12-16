@@ -1,0 +1,143 @@
+package com.selfblock.guardian
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Intent
+import android.graphics.Bitmap
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import android.util.DisplayMetrics
+import androidx.core.app.NotificationCompat
+
+class ScreenCaptureService : Service() {
+
+    companion object {
+        const val EXTRA_RESULT_CODE = "result_code"
+        const val EXTRA_RESULT_DATA = "result_data"
+        private const val NOTIF_CHANNEL = "guardian_capture"
+        private const val NOTIF_ID = 42
+        private const val CAPTURE_INTERVAL_MS = 2000L
+    }
+
+    private var mediaProjection: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var imageReader: ImageReader? = null
+    private lateinit var classifier: NsfwClassifier
+    private val handlerThread = HandlerThread("guardian-capture").apply { start() }
+    private val handler = Handler(handlerThread.looper)
+
+    override fun onCreate() {
+        super.onCreate()
+        classifier = NsfwClassifier(this)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startForeground(NOTIF_ID, buildNotification())
+
+        if (!classifier.isReady()) {
+            return START_STICKY
+        }
+
+        val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, -1) ?: -1
+        val resultData = intent?.getParcelableExtra<Intent>(EXTRA_RESULT_DATA)
+        if (resultCode == -1 || resultData == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        val projectionManager =
+            getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        mediaProjection = projectionManager.getMediaProjection(resultCode, resultData)
+        startCapture()
+        return START_STICKY
+    }
+
+    private fun startCapture() {
+        val metrics = DisplayMetrics()
+        val wm = getSystemService(WINDOW_SERVICE) as android.view.WindowManager
+        @Suppress("DEPRECATION")
+        wm.defaultDisplay.getRealMetrics(metrics)
+        val width = metrics.widthPixels / 2
+        val height = metrics.heightPixels / 2
+        val density = metrics.densityDpi
+
+        imageReader = ImageReader.newInstance(width, height, android.graphics.PixelFormat.RGBA_8888, 2)
+        virtualDisplay = mediaProjection?.createVirtualDisplay(
+            "guardian-capture", width, height, density,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+            imageReader?.surface, null, handler
+        )
+
+        handler.post(captureLoop)
+    }
+
+    private val captureLoop = object : Runnable {
+        override fun run() {
+            captureFrameAndClassify()
+            handler.postDelayed(this, CAPTURE_INTERVAL_MS)
+        }
+    }
+
+    private fun captureFrameAndClassify() {
+        val image = imageReader?.acquireLatestImage() ?: return
+        try {
+            val bitmap = imageToBitmap(image)
+            val score = classifier.classify(bitmap)
+            if (score != null && score >= NsfwClassifier.BLOCK_THRESHOLD) {
+                val blockIntent = Intent(this, BlockOverlayActivity::class.java)
+                blockIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(blockIntent)
+            }
+        } finally {
+            image.close()
+        }
+    }
+
+    private fun imageToBitmap(image: android.media.Image): Bitmap {
+        val plane = image.planes[0]
+        val buffer = plane.buffer
+        val pixelStride = plane.pixelStride
+        val rowStride = plane.rowStride
+        val rowPadding = rowStride - pixelStride * image.width
+        val bitmap = Bitmap.createBitmap(
+            image.width + rowPadding / pixelStride, image.height, Bitmap.Config.ARGB_8888
+        )
+        bitmap.copyPixelsFromBuffer(buffer)
+        return bitmap
+    }
+
+    private fun buildNotification(): Notification {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                NOTIF_CHANNEL, "Guardian image scanning", NotificationManager.IMPORTANCE_LOW
+            )
+            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
+                .createNotificationChannel(channel)
+        }
+        return NotificationCompat.Builder(this, NOTIF_CHANNEL)
+            .setContentTitle("Guardian is active")
+            .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+            .setOngoing(true)
+            .build()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        handler.removeCallbacksAndMessages(null)
+        virtualDisplay?.release()
+        mediaProjection?.stop()
+        imageReader?.close()
+        handlerThread.quitSafely()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+}
