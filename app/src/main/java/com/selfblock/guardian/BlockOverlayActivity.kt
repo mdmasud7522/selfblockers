@@ -1,0 +1,25 @@
+package com.selfblock.guardian
+
+import android.app.Activity
+import android.content.Intent
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+
+class BlockOverlayActivity : Activity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_block_overlay)
+
+        val home = Intent(Intent.ACTION_MAIN)
+        home.addCategory(Intent.CATEGORY_HOME)
+        home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivity(home)
+
+        Handler(Looper.getMainLooper()).postDelayed({ finish() }, 1200)
+    }
+
+    override fun onBackPressed() {
+    }
+}
