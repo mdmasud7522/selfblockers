@@ -1,76 +1,157 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
-<LinearLayout
-    android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:orientation="vertical"
-    android:padding="24dp">
 
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Guardian Setup"
-        android:textSize="22sp"
-        android:textStyle="bold" />
+    <ImageView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="centerCrop"
+        android:src="@drawable/bg_premium"
+        android:contentDescription="@null" />
 
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:text="Do these steps in order. Each one is required for blocking to work."
-        android:textColor="#666666" />
-
-    <EditText
-        android:id="@+id/pinSetupInput"
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="24dp"
-        android:inputType="numberPassword"
-        android:hint="Choose an unlock PIN" />
+        android:orientation="vertical"
+        android:padding="24dp">
 
-    <Button
-        android:id="@+id/savePinButton"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:text="1. Save PIN (give this to someone else, not yourself)" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Guardian Setup"
+            android:textSize="26sp"
+            android:textStyle="bold"
+            android:textColor="@color/premium_gold_light" />
 
-    <Button
-        android:id="@+id/accessibilityButton"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="24dp"
-        android:text="2. Enable Accessibility Service" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="Do these steps in order. Each one is required for blocking to work."
+            android:textColor="@color/premium_text_muted" />
 
-    <Button
-        android:id="@+id/overlayButton"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
-        android:text="3. Allow 'display over other apps'" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:layout_marginTop="24dp"
+            android:background="@drawable/card_bg">
 
-    <Button
-        android:id="@+id/adminButton"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
-        android:text="4. Activate Device Admin protection" />
+            <EditText
+                android:id="@+id/pinSetupInput"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:inputType="numberPassword"
+                android:hint="Choose an unlock PIN"
+                android:textColor="@color/premium_text"
+                android:textColorHint="@color/premium_text_muted"
+                android:background="@drawable/input_premium" />
 
-    <Button
-        android:id="@+id/imageScanButton"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
-        android:text="5. Enable image scanning (needs model file, see README)" />
+            <Button
+                android:id="@+id/savePinButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="1. Save PIN (give this to someone else, not yourself)"
+                android:textColor="@color/premium_gold_light"
+                android:textAllCaps="false"
+                android:drawableStart="@drawable/ic_lock"
+                android:drawablePadding="14dp"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:gravity="start|center_vertical"
+                android:background="@drawable/button_premium" />
 
-    <Button
-        android:id="@+id/unlockScreenButton"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="32dp"
-        android:text="I know the PIN — turn protection off" />
+            <TextView
+                android:id="@+id/pinLockedText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="🔒 A PIN is already set and locked. Only the 'I know the PIN' button below can change it."
+                android:textColor="@color/premium_gold_light"
+                android:visibility="gone" />
 
-</LinearLayout>
-</ScrollView>
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/accessibilityButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="2. Enable Accessibility Service"
+            android:textColor="@color/premium_gold_light"
+            android:textAllCaps="false"
+            android:drawableStart="@drawable/ic_accessibility"
+            android:drawablePadding="14dp"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:gravity="start|center_vertical"
+            android:background="@drawable/button_premium" />
+
+        <Button
+            android:id="@+id/overlayButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="3. Allow 'display over other apps'"
+            android:textColor="@color/premium_gold_light"
+            android:textAllCaps="false"
+            android:drawableStart="@drawable/ic_overlay"
+            android:drawablePadding="14dp"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:gravity="start|center_vertical"
+            android:background="@drawable/button_premium" />
+
+        <Button
+            android:id="@+id/adminButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="4. Activate Device Admin protection"
+            android:textColor="@color/premium_gold_light"
+            android:textAllCaps="false"
+            android:drawableStart="@drawable/ic_admin_shield"
+            android:drawablePadding="14dp"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:gravity="start|center_vertical"
+            android:background="@drawable/button_premium" />
+
+        <Button
+            android:id="@+id/imageScanButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="5. Enable image scanning (needs model file, see README)"
+            android:textColor="@color/premium_gold_light"
+            android:textAllCaps="false"
+            android:drawableStart="@drawable/ic_scan"
+            android:drawablePadding="14dp"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:gravity="start|center_vertical"
+            android:background="@drawable/button_premium" />
+
+        <Button
+            android:id="@+id/unlockScreenButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="32dp"
+            android:text="I know the PIN — turn protection off"
+            android:textColor="@color/premium_gold_light"
+            android:textAllCaps="false"
+            android:drawableStart="@drawable/ic_key"
+            android:drawablePadding="14dp"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:gravity="start|center_vertical"
+            android:background="@drawable/button_premium" />
+
+    </LinearLayout>
+    </ScrollView>
+</FrameLayout>
