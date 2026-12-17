@@ -76,6 +76,10 @@ class MainActivity : Activity() {
             )
         }
 
+        findViewById<Button>(R.id.streakButton).setOnClickListener {
+            startActivity(Intent(this, StreakActivity::class.java))
+        }
+
         findViewById<Button>(R.id.unlockScreenButton).setOnClickListener {
             startActivity(Intent(this, PinUnlockActivity::class.java))
         }
