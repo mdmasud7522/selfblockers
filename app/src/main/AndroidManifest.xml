@@ -11,7 +11,7 @@
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher_simple"
-        android:label="Guardian Settings"
+        android:label="Self Controller"
         android:theme="@style/Theme.AppCompat.Light">
 
         <activity
@@ -32,6 +32,10 @@
 
         <activity
             android:name=".PinUnlockActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".StreakActivity"
             android:exported="false" />
 
         <service
