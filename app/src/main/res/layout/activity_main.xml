@@ -7,7 +7,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:scaleType="centerCrop"
-        android:src="@drawable/bg_premium"
+        android:src="@drawable/bg_photo"
         android:contentDescription="@null" />
 
     <ScrollView
@@ -131,6 +131,21 @@
             android:textColor="@color/premium_gold_light"
             android:textAllCaps="false"
             android:drawableStart="@drawable/ic_scan"
+            android:drawablePadding="14dp"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:gravity="start|center_vertical"
+            android:background="@drawable/button_premium" />
+
+        <Button
+            android:id="@+id/streakButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="Your Streak — days clean"
+            android:textColor="@color/premium_gold_light"
+            android:textAllCaps="false"
+            android:drawableStart="@drawable/ic_streak"
             android:drawablePadding="14dp"
             android:paddingStart="16dp"
             android:paddingEnd="16dp"
