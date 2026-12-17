@@ -21,8 +21,8 @@ class PinUnlockActivity : Activity() {
 
         findViewById<Button>(R.id.unlockButton).setOnClickListener {
             val entered = pinInput.text.toString()
-            val stored = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
-                .getString("pin_hash", null)
+            val prefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
+            val stored = prefs.getString("pin_hash", null)
 
             if (stored == null) {
                 error.text = "No PIN has been set up yet."
@@ -36,6 +36,7 @@ class PinUnlockActivity : Activity() {
                 if (dpm.isAdminActive(admin)) {
                     dpm.removeActiveAdmin(admin)
                 }
+                prefs.edit().remove("pin_hash").apply()
                 startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
                 finish()
             } else {
