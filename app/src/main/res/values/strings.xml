@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Guardian Settings</string>
+    <string name="app_name">Self Controller</string>
     <string name="accessibility_service_description">Scans on-screen text in other apps so Guardian can block adult content. Runs entirely on this device; nothing is sent anywhere.</string>
 </resources>
