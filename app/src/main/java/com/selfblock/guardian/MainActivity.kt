@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
 import android.widget.EditText
+import android.widget.TextView
 import android.widget.Toast
 import java.security.MessageDigest
 
@@ -17,13 +18,19 @@ class MainActivity : Activity() {
 
     private val screenCaptureRequestCode = 9001
 
+    private lateinit var pinInput: EditText
+    private lateinit var savePinButton: Button
+    private lateinit var pinLockedText: TextView
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        val pinInput = findViewById<EditText>(R.id.pinSetupInput)
+        pinInput = findViewById(R.id.pinSetupInput)
+        savePinButton = findViewById(R.id.savePinButton)
+        pinLockedText = findViewById(R.id.pinLockedText)
 
-        findViewById<Button>(R.id.savePinButton).setOnClickListener {
+        savePinButton.setOnClickListener {
             val pin = pinInput.text.toString()
             if (pin.length < 4) {
                 Toast.makeText(this, "Use at least 4 digits", Toast.LENGTH_SHORT).show()
@@ -34,6 +41,7 @@ class MainActivity : Activity() {
                 .apply()
             pinInput.text.clear()
             Toast.makeText(this, "PIN saved. Hand it to your accountability partner now.", Toast.LENGTH_LONG).show()
+            updatePinLockState()
         }
 
         findViewById<Button>(R.id.accessibilityButton).setOnClickListener {
@@ -93,6 +101,21 @@ class MainActivity : Activity() {
         if (DeviceOwnerHelper.isDeviceOwner(this)) {
             DeviceOwnerHelper.lockDownUninstall(this)
             Toast.makeText(this, "Device Owner mode active — uninstall is blocked at the OS level.", Toast.LENGTH_LONG).show()
+        }
+        updatePinLockState()
+    }
+
+    private fun updatePinLockState() {
+        val hasPin = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
+            .getString("pin_hash", null) != null
+        if (hasPin) {
+            pinInput.visibility = android.view.View.GONE
+            savePinButton.visibility = android.view.View.GONE
+            pinLockedText.visibility = android.view.View.VISIBLE
+        } else {
+            pinInput.visibility = android.view.View.VISIBLE
+            savePinButton.visibility = android.view.View.VISIBLE
+            pinLockedText.visibility = android.view.View.GONE
         }
     }
 
