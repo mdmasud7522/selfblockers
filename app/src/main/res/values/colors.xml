@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="premium_bg_top">#0B3D2E</color>
+    <color name="premium_bg_bottom">#06241B</color>
+    <color name="premium_gold">#D4AF37</color>
+    <color name="premium_gold_light">#F0D978</color>
+    <color name="premium_card">#1A5C45</color>
+    <color name="premium_card_border">#D4AF37</color>
+    <color name="premium_text">#F5F1E8</color>
+    <color name="premium_text_muted">#B8CFC2</color>
+</resources>
