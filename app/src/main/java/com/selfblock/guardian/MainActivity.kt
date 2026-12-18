@@ -1,7 +1,7 @@
 package com.selfblock.guardian
 
-import android.app.admin.DevicePolicyManager
 import android.app.Activity
+import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -20,6 +20,7 @@ class MainActivity : Activity() {
 
     private val screenCaptureRequestCode = 9001
     private val notificationPermissionRequestCode = 9002
+    private val appOpenLockRequestCode = 9003
 
     private lateinit var pinInput: EditText
     private lateinit var savePinButton: Button
@@ -28,6 +29,8 @@ class MainActivity : Activity() {
     private lateinit var accessibilityButton: Button
     private lateinit var overlayButton: Button
     private lateinit var adminButton: Button
+
+    private var lockPromptShowing = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -124,6 +127,10 @@ class MainActivity : Activity() {
             startActivity(Intent(this, CustomBlockActivity::class.java))
         }
 
+        findViewById<Button>(R.id.appOpenLockButton).setOnClickListener {
+            startActivity(Intent(this, AppOpenLockSetupActivity::class.java))
+        }
+
         findViewById<Button>(R.id.helpButton).setOnClickListener {
             startActivity(Intent(this, HelpActivity::class.java))
         }
@@ -161,11 +168,26 @@ class MainActivity : Activity() {
                 startService(serviceIntent)
             }
             Toast.makeText(this, "Image scanning started.", Toast.LENGTH_SHORT).show()
+        } else if (requestCode == appOpenLockRequestCode) {
+            lockPromptShowing = false
+            if (resultCode != RESULT_OK) {
+                finish()
+            }
         }
     }
 
     override fun onResume() {
         super.onResume()
+
+        if (AppOpenLock.isConfigured(this) && !AppOpenLock.verifiedThisSession && !lockPromptShowing) {
+            lockPromptShowing = true
+            startActivityForResult(
+                Intent(this, AppOpenLockPromptActivity::class.java),
+                appOpenLockRequestCode
+            )
+            return
+        }
+
         if (DeviceOwnerHelper.isDeviceOwner(this)) {
             DeviceOwnerHelper.lockDownUninstall(this)
             Toast.makeText(this, "Device Owner mode active — uninstall is blocked at the OS level.", Toast.LENGTH_LONG).show()
@@ -190,11 +212,12 @@ class MainActivity : Activity() {
     }
 
     private fun isAccessibilityServiceEnabled(): Boolean {
+        val expected = ComponentName(this, BlockAccessibilityService::class.java).flattenToString()
         val enabled = Settings.Secure.getString(
             contentResolver,
             Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
         ) ?: ""
-        return enabled.contains("$packageName/.BlockAccessibilityService")
+        return enabled.split(":").any { it.equals(expected, ignoreCase = true) }
     }
 
     private fun refreshStatusIndicators() {
