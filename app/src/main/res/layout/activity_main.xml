@@ -206,6 +206,21 @@
             android:background="@drawable/button_premium" />
 
         <Button
+            android:id="@+id/appOpenLockButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="App Open Lock"
+            android:textColor="@color/premium_gold_light"
+            android:textAllCaps="false"
+            android:drawableStart="@drawable/ic_lock"
+            android:drawablePadding="14dp"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:gravity="start|center_vertical"
+            android:background="@drawable/button_premium" />
+
+        <Button
             android:id="@+id/helpButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
