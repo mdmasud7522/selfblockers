@@ -1,0 +1,69 @@
+package com.selfblock.guardian
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.os.Bundle
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.EditText
+import android.widget.ListView
+import android.widget.TextView
+import android.widget.Toast
+
+class CustomBlockActivity : Activity() {
+
+    private lateinit var prefs: android.content.SharedPreferences
+    private lateinit var listView: ListView
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_custom_block)
+
+        prefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
+        val input = findViewById<EditText>(R.id.customEntryInput)
+        val addButton = findViewById<Button>(R.id.addEntryButton)
+        listView = findViewById(R.id.customEntryList)
+
+        addButton.setOnClickListener {
+            val entry = input.text.toString().trim()
+            if (entry.isEmpty()) return@setOnClickListener
+            if (CustomBlocklist.isAlreadyBlocked(prefs, entry)) {
+                Toast.makeText(this, "Already blocked", Toast.LENGTH_SHORT).show()
+            } else {
+                CustomBlocklist.addEntry(prefs, entry)
+                input.text.clear()
+                Toast.makeText(this, "Added", Toast.LENGTH_SHORT).show()
+                refreshList()
+            }
+        }
+
+        refreshList()
+    }
+
+    private fun refreshList() {
+        val entries = CustomBlocklist.allEntries(prefs)
+        listView.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, entries) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val view = super.getView(position, convertView, parent) as TextView
+                view.setTextColor(resources.getColor(R.color.premium_text, theme))
+                view.setBackgroundColor(resources.getColor(R.color.premium_card, theme))
+                val pad = (12 * resources.displayMetrics.density).toInt()
+                view.setPadding(pad, pad, pad, pad)
+                return view
+            }
+        }
+        listView.setOnItemClickListener { _, _, position, _ ->
+            val entry = entries[position]
+            AlertDialog.Builder(this)
+                .setTitle("Remove \"$entry\"?")
+                .setPositiveButton("Remove") { _, _ ->
+                    CustomBlocklist.removeEntry(prefs, entry)
+                    refreshList()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+    }
+}
