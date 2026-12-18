@@ -142,10 +142,108 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:text="Your Streak — days clean"
+            android:text="Iron Will Setting"
             android:textColor="@color/premium_gold_light"
             android:textAllCaps="false"
             android:drawableStart="@drawable/ic_streak"
+            android:drawablePadding="14dp"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:gravity="start|center_vertical"
+            android:background="@drawable/button_premium" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:text="More"
+            android:textColor="@color/premium_text_muted"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/blockAppsButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="Block Apps (Timer)"
+            android:textColor="@color/premium_gold_light"
+            android:textAllCaps="false"
+            android:drawableStart="@drawable/ic_social"
+            android:drawablePadding="14dp"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:gravity="start|center_vertical"
+            android:background="@drawable/button_premium" />
+
+        <Button
+            android:id="@+id/appLockButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="App Lock"
+            android:textColor="@color/premium_gold_light"
+            android:textAllCaps="false"
+            android:drawableStart="@drawable/ic_applock"
+            android:drawablePadding="14dp"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:gravity="start|center_vertical"
+            android:background="@drawable/button_premium" />
+
+        <Button
+            android:id="@+id/customBlockButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="Custom Block"
+            android:textColor="@color/premium_gold_light"
+            android:textAllCaps="false"
+            android:drawableStart="@drawable/ic_customblock"
+            android:drawablePadding="14dp"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:gravity="start|center_vertical"
+            android:background="@drawable/button_premium" />
+
+        <Button
+            android:id="@+id/helpButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="Help"
+            android:textColor="@color/premium_gold_light"
+            android:textAllCaps="false"
+            android:drawableStart="@drawable/ic_help"
+            android:drawablePadding="14dp"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:gravity="start|center_vertical"
+            android:background="@drawable/button_premium" />
+
+        <Button
+            android:id="@+id/contactDeveloperButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="Contact Developer"
+            android:textColor="@color/premium_gold_light"
+            android:textAllCaps="false"
+            android:drawableStart="@drawable/ic_contact"
+            android:drawablePadding="14dp"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:gravity="start|center_vertical"
+            android:background="@drawable/button_premium" />
+
+        <Button
+            android:id="@+id/privacyPolicyButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="Privacy Policy"
+            android:textColor="@color/premium_gold_light"
+            android:textAllCaps="false"
+            android:drawableStart="@drawable/ic_privacy"
             android:drawablePadding="14dp"
             android:paddingStart="16dp"
             android:paddingEnd="16dp"
