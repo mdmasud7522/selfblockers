@@ -2,6 +2,7 @@ package com.selfblock.guardian
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
@@ -14,11 +15,34 @@ import android.widget.Toast
 
 class CustomBlockActivity : Activity() {
 
+    companion object {
+        private const val REQ_LOCK = 7001
+    }
+
     private lateinit var prefs: android.content.SharedPreferences
     private lateinit var listView: ListView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (AppOpenLock.isConfigured(this)) {
+            startActivityForResult(Intent(this, AppOpenLockPromptActivity::class.java), REQ_LOCK)
+        } else {
+            setupContent()
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_LOCK) {
+            if (resultCode == Activity.RESULT_OK) {
+                setupContent()
+            } else {
+                finish()
+            }
+        }
+    }
+
+    private fun setupContent() {
         setContentView(R.layout.activity_custom_block)
 
         prefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
