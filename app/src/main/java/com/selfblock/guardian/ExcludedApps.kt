@@ -1,5 +1,9 @@
 package com.selfblock.guardian
 
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+
 object ExcludedApps {
 
     val EXACT_PACKAGES: Set<String> = setOf(
@@ -26,8 +30,12 @@ object ExcludedApps {
         "metamask", "phantom", "tonkeeper", "solflare"
     )
 
-    fun isExcluded(context: android.content.Context, packageName: String): Boolean {
+    private var cachedLauncherPackage: String? = null
+    private var launcherCached = false
+
+    fun isExcluded(context: Context, packageName: String): Boolean {
         if (EXACT_PACKAGES.contains(packageName)) return true
+        if (isDefaultLauncher(context, packageName)) return true
         return try {
             val pm = context.packageManager
             val appInfo = pm.getApplicationInfo(packageName, 0)
@@ -36,5 +44,27 @@ object ExcludedApps {
         } catch (_: Exception) {
             false
         }
+    }
+
+    /**
+     * Finds whichever app is set as the phone's own home screen/launcher
+     * (e.g. "Quickstep", a OEM launcher, etc.) and excludes it, so the
+     * home screen itself is never scanned or blocked. Cached since the
+     * default launcher rarely changes.
+     */
+    private fun isDefaultLauncher(context: Context, packageName: String): Boolean {
+        if (!launcherCached) {
+            cachedLauncherPackage = try {
+                val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                val resolveInfo = context.packageManager.resolveActivity(
+                    intent, PackageManager.MATCH_DEFAULT_ONLY
+                )
+                resolveInfo?.activityInfo?.packageName
+            } catch (_: Exception) {
+                null
+            }
+            launcherCached = true
+        }
+        return cachedLauncherPackage == packageName
     }
 }
