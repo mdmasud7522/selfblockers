@@ -4,8 +4,10 @@ import android.app.admin.DevicePolicyManager
 import android.app.Activity
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
@@ -17,10 +19,15 @@ import java.security.MessageDigest
 class MainActivity : Activity() {
 
     private val screenCaptureRequestCode = 9001
+    private val notificationPermissionRequestCode = 9002
 
     private lateinit var pinInput: EditText
     private lateinit var savePinButton: Button
     private lateinit var pinLockedText: TextView
+
+    private lateinit var accessibilityButton: Button
+    private lateinit var overlayButton: Button
+    private lateinit var adminButton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -29,6 +36,19 @@ class MainActivity : Activity() {
         pinInput = findViewById(R.id.pinSetupInput)
         savePinButton = findViewById(R.id.savePinButton)
         pinLockedText = findViewById(R.id.pinLockedText)
+
+        accessibilityButton = findViewById(R.id.accessibilityButton)
+        overlayButton = findViewById(R.id.overlayButton)
+        adminButton = findViewById(R.id.adminButton)
+
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(
+                arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),
+                notificationPermissionRequestCode
+            )
+        }
 
         savePinButton.setOnClickListener {
             val pin = pinInput.text.toString()
@@ -44,28 +64,40 @@ class MainActivity : Activity() {
             updatePinLockState()
         }
 
-        findViewById<Button>(R.id.accessibilityButton).setOnClickListener {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        accessibilityButton.setOnClickListener {
+            if (isLockedDown("accessibility")) {
+                Toast.makeText(this, "Already enabled and locked. Use 'I know the PIN' to change it.", Toast.LENGTH_SHORT).show()
+            } else {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
         }
 
-        findViewById<Button>(R.id.overlayButton).setOnClickListener {
-            startActivity(
-                Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:$packageName")
+        overlayButton.setOnClickListener {
+            if (isLockedDown("overlay")) {
+                Toast.makeText(this, "Already enabled and locked. Use 'I know the PIN' to change it.", Toast.LENGTH_SHORT).show()
+            } else {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:$packageName")
+                    )
                 )
-            )
+            }
         }
 
-        findViewById<Button>(R.id.adminButton).setOnClickListener {
-            val admin = ComponentName(this, MyDeviceAdminReceiver::class.java)
-            val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
-            intent.putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin)
-            intent.putExtra(
-                DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                "Keeps this blocker from being removed with one tap."
-            )
-            startActivity(intent)
+        adminButton.setOnClickListener {
+            if (isLockedDown("admin")) {
+                Toast.makeText(this, "Already enabled and locked. Use 'I know the PIN' to change it.", Toast.LENGTH_SHORT).show()
+            } else {
+                val admin = ComponentName(this, MyDeviceAdminReceiver::class.java)
+                val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                intent.putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin)
+                intent.putExtra(
+                    DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                    "Keeps this blocker from being removed with one tap."
+                )
+                startActivity(intent)
+            }
         }
 
         findViewById<Button>(R.id.imageScanButton).setOnClickListener {
@@ -80,9 +112,41 @@ class MainActivity : Activity() {
             startActivity(Intent(this, StreakActivity::class.java))
         }
 
+        findViewById<Button>(R.id.blockAppsButton).setOnClickListener {
+            startActivity(Intent(this, AppPickerActivity::class.java))
+        }
+
+        findViewById<Button>(R.id.appLockButton).setOnClickListener {
+            startActivity(Intent(this, AppLockActivity::class.java))
+        }
+
+        findViewById<Button>(R.id.customBlockButton).setOnClickListener {
+            startActivity(Intent(this, CustomBlockActivity::class.java))
+        }
+
+        findViewById<Button>(R.id.helpButton).setOnClickListener {
+            startActivity(Intent(this, HelpActivity::class.java))
+        }
+
+        findViewById<Button>(R.id.contactDeveloperButton).setOnClickListener {
+            startActivity(Intent(this, ContactDeveloperActivity::class.java))
+        }
+
+        findViewById<Button>(R.id.privacyPolicyButton).setOnClickListener {
+            startActivity(Intent(this, PrivacyPolicyActivity::class.java))
+        }
+
         findViewById<Button>(R.id.unlockScreenButton).setOnClickListener {
             startActivity(Intent(this, PinUnlockActivity::class.java))
         }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -107,6 +171,45 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Device Owner mode active — uninstall is blocked at the OS level.", Toast.LENGTH_LONG).show()
         }
         updatePinLockState()
+        refreshStatusIndicators()
+    }
+
+    private fun isLockedDown(which: String): Boolean {
+        val hasPin = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
+            .getString("pin_hash", null) != null
+        if (!hasPin) return false
+        return when (which) {
+            "accessibility" -> isAccessibilityServiceEnabled()
+            "overlay" -> Settings.canDrawOverlays(this)
+            "admin" -> {
+                val dpm = getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager
+                dpm.isAdminActive(ComponentName(this, MyDeviceAdminReceiver::class.java))
+            }
+            else -> false
+        }
+    }
+
+    private fun isAccessibilityServiceEnabled(): Boolean {
+        val enabled = Settings.Secure.getString(
+            contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ) ?: ""
+        return enabled.contains("$packageName/.BlockAccessibilityService")
+    }
+
+    private fun refreshStatusIndicators() {
+        applyStatus(accessibilityButton, "2. Enable Accessibility Service", isAccessibilityServiceEnabled(), isLockedDown("accessibility"))
+        applyStatus(overlayButton, "3. Allow 'display over other apps'", Settings.canDrawOverlays(this), isLockedDown("overlay"))
+        val dpm = getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        val adminOn = dpm.isAdminActive(ComponentName(this, MyDeviceAdminReceiver::class.java))
+        applyStatus(adminButton, "4. Activate Device Admin protection", adminOn, isLockedDown("admin"))
+    }
+
+    private fun applyStatus(button: Button, label: String, enabled: Boolean, locked: Boolean) {
+        val mark = if (enabled) "✓" else "✗"
+        button.text = "$label  $mark"
+        button.isEnabled = !locked
+        button.alpha = if (locked) 0.5f else 1f
     }
 
     private fun updatePinLockState() {
