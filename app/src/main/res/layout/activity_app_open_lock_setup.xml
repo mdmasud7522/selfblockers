@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <ImageView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="centerCrop"
+        android:src="@drawable/bg_premium"
+        android:contentDescription="@null" />
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="24dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="App Open Lock"
+            android:textSize="24sp"
+            android:textStyle="bold"
+            android:textColor="@color/premium_gold_light" />
+
+        <TextView
+            android:id="@+id/openLockInfoText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Choose how to lock this app every time it opens — separate from the setup PIN and the App Lock password. Once set, it CANNOT be changed or reset from inside the app, so choose carefully."
+            android:textColor="@color/premium_text_muted" />
+
+        <TextView
+            android:id="@+id/openLockAlreadySetText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:textColor="@color/premium_gold_light"
+            android:textStyle="bold"
+            android:visibility="gone"
+            android:text="🔒 App Open Lock is already set up and cannot be changed or reset from inside the app." />
+
+        <CheckBox
+            android:id="@+id/usePinCheckbox"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="Use a 4+ digit PIN"
+            android:textColor="@color/premium_text" />
+
+        <EditText
+            android:id="@+id/openLockPinInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:inputType="numberPassword"
+            android:hint="Enter PIN"
+            android:visibility="gone"
+            android:textColor="@color/premium_text"
+            android:textColorHint="@color/premium_text_muted"
+            android:background="@drawable/input_premium" />
+
+        <EditText
+            android:id="@+id/openLockConfirmPinInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:inputType="numberPassword"
+            android:hint="Confirm PIN"
+            android:visibility="gone"
+            android:textColor="@color/premium_text"
+            android:textColorHint="@color/premium_text_muted"
+            android:background="@drawable/input_premium" />
+
+        <CheckBox
+            android:id="@+id/useFingerprintCheckbox"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Use fingerprint"
+            android:textColor="@color/premium_text" />
+
+        <Button
+            android:id="@+id/saveOpenLockButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="Save"
+            android:textAllCaps="false"
+            android:textColor="@color/premium_gold_light"
+            android:background="@drawable/button_premium" />
+
+    </LinearLayout>
+    </ScrollView>
+</FrameLayout>
