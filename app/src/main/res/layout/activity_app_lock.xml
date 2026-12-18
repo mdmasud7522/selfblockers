@@ -7,7 +7,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:scaleType="centerCrop"
-        android:src="@drawable/bg_photo"
+        android:src="@drawable/bg_premium"
         android:contentDescription="@null" />
 
     <LinearLayout
