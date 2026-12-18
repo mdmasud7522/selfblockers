@@ -1,0 +1,20 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M12.00,12.00 m-8.50,0 a8.50,8.50 0,1 1,17.00 0 a8.50,8.50 0,1 1,-17.00 0"
+        android:strokeColor="@color/premium_gold"
+        android:strokeWidth="1.6"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M9.30,9.60 C9.30,8.10 10.50,7.00 12.00,7.00 C13.50,7.00 14.60,8.00 14.60,9.30 C14.60,10.70 13.30,11.10 12.60,11.70 C12.10,12.10 12.00,12.50 12.00,13.20"
+        android:strokeColor="@color/premium_gold"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M12.00,16.00 m-1.00,0 a1.00,1.00 0,1 1,2.00 0 a1.00,1.00 0,1 1,-2.00 0"
+        android:fillColor="@color/premium_gold" />
+</vector>
