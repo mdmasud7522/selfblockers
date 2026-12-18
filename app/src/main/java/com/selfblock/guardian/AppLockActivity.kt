@@ -18,102 +18,32 @@ import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
-import java.security.MessageDigest
 
-class AppLockActivity : Activity() {
+class AppPickerActivity : Activity() {
 
     private lateinit var prefs: android.content.SharedPreferences
-    private val lockedPackages = mutableSetOf<String>()
     private var allApps: List<ApplicationInfo> = emptyList()
     private lateinit var listView: ListView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_app_lock)
+        setContentView(R.layout.activity_app_picker)
 
         prefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
-        lockedPackages.addAll(prefs.getStringSet("applock_enabled_packages", emptySet()) ?: emptySet())
 
-        val passwordInput = findViewById<EditText>(R.id.lockPasswordInput)
-        val setPasswordButton = findViewById<Button>(R.id.setPasswordButton)
-        val passwordLockedText = findViewById<TextView>(R.id.passwordLockedText)
-        val changePasswordButton = findViewById<Button>(R.id.changePasswordButton)
-        val appsSection = findViewById<LinearLayout>(R.id.appsSection)
-        val searchInput = findViewById<EditText>(R.id.lockSearchInput)
-        listView = findViewById(R.id.lockAppListView)
+        val searchInput = findViewById<EditText>(R.id.pickerSearchInput)
+        listView = findViewById(R.id.appListView)
 
-        fun refreshPasswordState() {
-            val hasPassword = prefs.getString("applock_pin_hash", null) != null
-            passwordInput.visibility = if (hasPassword) View.GONE else View.VISIBLE
-            setPasswordButton.visibility = if (hasPassword) View.GONE else View.VISIBLE
-            passwordLockedText.visibility = if (hasPassword) View.VISIBLE else View.GONE
-            changePasswordButton.visibility = if (hasPassword) View.VISIBLE else View.GONE
-            appsSection.visibility = if (hasPassword) View.VISIBLE else View.GONE
-        }
-
-        setPasswordButton.setOnClickListener {
-            val pin = passwordInput.text.toString()
-            if (pin.length < 4) {
-                Toast.makeText(this, "Use at least 4 digits", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            prefs.edit().putString("applock_pin_hash", hash(pin)).apply()
-            passwordInput.text.clear()
-            Toast.makeText(this, "App Lock password set.", Toast.LENGTH_SHORT).show()
-            refreshPasswordState()
-        }
-
-        changePasswordButton.setOnClickListener { showChangePasswordDialog() }
+        allApps = loadLaunchableApps()
+        listView.adapter = BlockAppAdapter(allApps)
 
         searchInput.addTextChangedListener(object : TextWatcher {
             override fun afterTextChanged(s: Editable?) { applyFilter(s?.toString() ?: "") }
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
         })
-
-        allApps = loadLaunchableApps()
-        listView.adapter = LockAppAdapter(allApps)
-
-        refreshPasswordState()
-    }
-
-    private fun showChangePasswordDialog() {
-        val layout = LinearLayout(this)
-        layout.orientation = LinearLayout.VERTICAL
-        val pad = (20 * resources.displayMetrics.density).toInt()
-        layout.setPadding(pad, pad, pad, pad)
-
-        val oldInput = EditText(this)
-        oldInput.hint = "Current password"
-        oldInput.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
-        layout.addView(oldInput)
-
-        val newInput = EditText(this)
-        newInput.hint = "New password"
-        newInput.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
-        layout.addView(newInput)
-
-        AlertDialog.Builder(this)
-            .setTitle("Change App Lock password")
-            .setView(layout)
-            .setPositiveButton("Change") { _, _ ->
-                val oldPin = oldInput.text.toString()
-                val newPin = newInput.text.toString()
-                val storedHash = prefs.getString("applock_pin_hash", null)
-                if (storedHash == null || hash(oldPin) != storedHash) {
-                    Toast.makeText(this, "Current password is wrong.", Toast.LENGTH_SHORT).show()
-                } else if (newPin.length < 4) {
-                    Toast.makeText(this, "New password must be at least 4 digits.", Toast.LENGTH_SHORT).show()
-                } else {
-                    prefs.edit().putString("applock_pin_hash", hash(newPin)).apply()
-                    Toast.makeText(this, "Password changed.", Toast.LENGTH_SHORT).show()
-                }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
     }
 
     private fun applyFilter(query: String) {
@@ -121,7 +51,7 @@ class AppLockActivity : Activity() {
         val filtered = if (query.isBlank()) allApps else allApps.filter {
             pm.getApplicationLabel(it).toString().contains(query, ignoreCase = true)
         }
-        listView.adapter = LockAppAdapter(filtered)
+        listView.adapter = BlockAppAdapter(filtered)
     }
 
     private fun loadLaunchableApps(): List<ApplicationInfo> {
@@ -142,17 +72,62 @@ class AppLockActivity : Activity() {
         return infos.sortedBy { pm.getApplicationLabel(it).toString().lowercase() }
     }
 
-    private fun saveLockedPackages() {
-        prefs.edit().putStringSet("applock_enabled_packages", lockedPackages.toSet()).apply()
+    private fun statusFor(pkg: String): String {
+        val until = BlockTimerStore.getBlockedUntil(prefs, pkg)
+        val now = System.currentTimeMillis()
+        return when {
+            until == Long.MAX_VALUE -> "Blocked permanently"
+            until > now -> {
+                val minsLeft = (until - now) / 60_000L
+                "Blocked — about $minsLeft min left"
+            }
+            else -> ""
+        }
     }
 
-    private fun hash(input: String): String {
-        val bytes = MessageDigest.getInstance("SHA-256").digest(input.toByteArray())
-        return bytes.joinToString("") { "%02x".format(it) }
+    private fun showSetTimerDialog(pkg: String, label: String, onDone: () -> Unit) {
+        val layout = LinearLayout(this)
+        layout.orientation = LinearLayout.HORIZONTAL
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        layout.setPadding(pad, pad, pad, pad)
+
+        val hoursInput = EditText(this)
+        hoursInput.hint = "Hours"
+        hoursInput.inputType = InputType.TYPE_CLASS_NUMBER
+        hoursInput.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        layout.addView(hoursInput)
+
+        val minutesInput = EditText(this)
+        minutesInput.hint = "Minutes"
+        minutesInput.inputType = InputType.TYPE_CLASS_NUMBER
+        minutesInput.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        layout.addView(minutesInput)
+
+        AlertDialog.Builder(this)
+            .setTitle("Block \"$label\" for")
+            .setView(layout)
+            .setPositiveButton("Set") { _, _ ->
+                val h = hoursInput.text.toString().toLongOrNull() ?: 0L
+                val m = minutesInput.text.toString().toLongOrNull() ?: 0L
+                val totalMs = (h * 60L + m) * 60_000L
+                if (totalMs <= 0L) {
+                    Toast.makeText(this, "Enter hours and/or minutes.", Toast.LENGTH_SHORT).show()
+                } else {
+                    BlockTimerStore.setBlockedUntil(prefs, pkg, System.currentTimeMillis() + totalMs)
+                    Toast.makeText(
+                        this,
+                        "\"$label\" blocked. It cannot be opened until the timer ends.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    onDone()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
-    private inner class LockAppAdapter(apps: List<ApplicationInfo>) :
-        ArrayAdapter<ApplicationInfo>(this@AppLockActivity, 0, apps) {
+    private inner class BlockAppAdapter(apps: List<ApplicationInfo>) :
+        ArrayAdapter<ApplicationInfo>(this@AppPickerActivity, 0, apps) {
 
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
             val info = getItem(position)!!
@@ -163,16 +138,19 @@ class AppLockActivity : Activity() {
             }
 
             val row = LinearLayout(context)
-            row.orientation = LinearLayout.HORIZONTAL
-            row.gravity = Gravity.CENTER_VERTICAL
+            row.orientation = LinearLayout.VERTICAL
             val pad = (12 * resources.displayMetrics.density).toInt()
             row.setPadding(pad, pad, pad, pad)
+
+            val topRow = LinearLayout(context)
+            topRow.orientation = LinearLayout.HORIZONTAL
+            topRow.gravity = Gravity.CENTER_VERTICAL
 
             val iconView = ImageView(context)
             val iconSize = (36 * resources.displayMetrics.density).toInt()
             iconView.layoutParams = LinearLayout.LayoutParams(iconSize, iconSize)
             iconView.setImageDrawable(icon)
-            row.addView(iconView)
+            topRow.addView(iconView)
 
             val labelView = TextView(context)
             val labelParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -180,16 +158,37 @@ class AppLockActivity : Activity() {
             labelView.layoutParams = labelParams
             labelView.text = label
             labelView.setTextColor(resources.getColor(R.color.premium_text, theme))
-            row.addView(labelView)
+            topRow.addView(labelView)
 
-            val toggle = Switch(context)
-            toggle.isChecked = lockedPackages.contains(info.packageName)
-            toggle.setOnCheckedChangeListener { _, isChecked ->
-                if (isChecked) lockedPackages.add(info.packageName)
-                else lockedPackages.remove(info.packageName)
-                saveLockedPackages()
+            val blockForButton = Button(context)
+            blockForButton.text = "Block for"
+            blockForButton.isAllCaps = false
+            blockForButton.setTextColor(resources.getColor(R.color.premium_gold_light, theme))
+            blockForButton.setBackgroundResource(R.drawable.button_premium)
+            topRow.addView(blockForButton)
+
+            row.addView(topRow)
+
+            val statusView = TextView(context)
+            statusView.setTextColor(resources.getColor(R.color.premium_gold_light, theme))
+            statusView.textSize = 12f
+            val status = statusFor(info.packageName)
+            statusView.text = status
+            statusView.visibility = if (status.isEmpty()) View.GONE else View.VISIBLE
+            row.addView(statusView)
+
+            val alreadyBlocked = status.isNotEmpty()
+            blockForButton.isEnabled = !alreadyBlocked
+            blockForButton.alpha = if (alreadyBlocked) 0.5f else 1f
+
+            blockForButton.setOnClickListener {
+                showSetTimerDialog(info.packageName, label) {
+                    statusView.text = statusFor(info.packageName)
+                    statusView.visibility = View.VISIBLE
+                    blockForButton.isEnabled = false
+                    blockForButton.alpha = 0.5f
+                }
             }
-            row.addView(toggle)
 
             return row
         }
