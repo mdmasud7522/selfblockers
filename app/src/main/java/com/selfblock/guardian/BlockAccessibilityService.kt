@@ -63,7 +63,8 @@ class BlockAccessibilityService : AccessibilityService() {
             triggerBlock(packageName, prefs, now)
             return
         }
-
+        // System apps (launcher, System UI, etc.) never carry adult content — skip them entirely.
+        if (ExcludedApps.isSystemApp(this, packageName)) return
         // --- Keyword/content scan (expensive — throttled) ---
         // Window-state-changed (actual app/screen switch) always scans right away.
         // Other event types (scrolling, text changing) are throttled so the
