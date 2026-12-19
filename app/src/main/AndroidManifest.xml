@@ -13,7 +13,7 @@
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher_simple"
         android:label="Self Controller"
-        android:theme="@style/Theme.AppCompat.Light">
+        android:theme="@style/Theme.AppCompat.Light.NoActionBar">
 
         <activity
             android:name=".MainActivity"
