@@ -1,3 +1,13 @@
+import java.util.Base64
+
+// Fixed personal signing key: decode app/debug.keystore.b64 on the fly
+// so every CI build is signed with the same key and installs as an update.
+val fixedKeystoreB64 = file("debug.keystore.b64")
+val fixedKeystore = file("debug.keystore")
+if (!fixedKeystore.exists() && fixedKeystoreB64.exists()) {
+    fixedKeystore.writeBytes(Base64.getMimeDecoder().decode(fixedKeystoreB64.readText()))
+}
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -15,18 +25,21 @@ android {
         versionName = "1.2"
     }
 
-    // Fixed personal signing key: decode app/debug.keystore.b64 on the fly
-    // so every CI build is signed with the same key and installs as an update.
-    val fixedKeystoreB64 = file("debug.keystore.b64")
-    val fixedKeystore = file("debug.keystore")
-    if (!fixedKeystore.exists() && fixedKeystoreB64.exists()) {
-        fixedKeystore.writeBytes(
-            java.util.Base64.getMimeDecoder().decode(fixedKeystoreB64.readText())
-        )
+    signingConfigs {
+        create("fixed") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("fixed")
+        }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("fixed")
         }
     }
     androidResources {
