@@ -78,4 +78,6 @@ class PrivacyPolicyActivity : Activity() {
             "This policy may be updated over time. For questions, use the Contact Developer option " +
             "on the main screen."
     }
+
+    fun goBack(view: android.view.View) { finish() }
 }
