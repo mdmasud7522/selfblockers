@@ -141,6 +141,7 @@ class AppPickerActivity : Activity() {
             row.orientation = LinearLayout.VERTICAL
             val pad = (12 * resources.displayMetrics.density).toInt()
             row.setPadding(pad, pad, pad, pad)
+            row.setBackgroundResource(R.drawable.row_card)
 
             val topRow = LinearLayout(context)
             topRow.orientation = LinearLayout.HORIZONTAL
@@ -157,20 +158,21 @@ class AppPickerActivity : Activity() {
             labelParams.marginStart = pad
             labelView.layoutParams = labelParams
             labelView.text = label
+            labelView.textSize = 16f
             labelView.setTextColor(resources.getColor(R.color.premium_text, theme))
             topRow.addView(labelView)
 
             val blockForButton = Button(context)
             blockForButton.text = "Block for..."
             blockForButton.isAllCaps = false
-            blockForButton.setTextColor(resources.getColor(R.color.premium_gold_light, theme))
+            blockForButton.setTextColor(resources.getColor(R.color.premium_text, theme))
             blockForButton.setBackgroundResource(R.drawable.button_premium)
             topRow.addView(blockForButton)
 
             row.addView(topRow)
 
             val statusView = TextView(context)
-            statusView.setTextColor(resources.getColor(R.color.premium_gold_light, theme))
+            statusView.setTextColor(resources.getColor(R.color.premium_text, theme))
             statusView.textSize = 12f
             val status = statusFor(info.packageName)
             statusView.text = status
@@ -193,4 +195,6 @@ class AppPickerActivity : Activity() {
             return row
         }
     }
+
+    fun goBack(view: android.view.View) { finish() }
 }
