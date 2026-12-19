@@ -37,4 +37,6 @@ class ContactDeveloperActivity : Activity() {
         } catch (_: Exception) {
         }
     }
+
+    fun goBack(view: android.view.View) { finish() }
 }
