@@ -179,31 +179,39 @@ class AppLockActivity : Activity() {
             iconView.setImageDrawable(icon)
             topRow.addView(iconView)
 
+            val textCol = LinearLayout(context)
+            textCol.orientation = LinearLayout.VERTICAL
+            val colParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            colParams.marginStart = pad
+            textCol.layoutParams = colParams
             val labelView = TextView(context)
-            val labelParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            labelParams.marginStart = pad
-            labelView.layoutParams = labelParams
             labelView.text = label
             labelView.textSize = 16f
             labelView.setTextColor(resources.getColor(R.color.premium_text, theme))
-            topRow.addView(labelView)
-
+            textCol.addView(labelView)
             val statusView = TextView(context)
             statusView.setTextColor(resources.getColor(R.color.accent_amber, theme))
             statusView.textSize = 12f
+            textCol.addView(statusView)
+            topRow.addView(textCol)
 
             val toggleButton = Button(context)
             toggleButton.isAllCaps = false
+            toggleButton.textSize = 13f
             toggleButton.setTextColor(resources.getColor(R.color.premium_text, theme))
-            toggleButton.setBackgroundResource(R.drawable.button_premium)
+            toggleButton.setBackgroundResource(R.drawable.pill_button)
+            toggleButton.compoundDrawablePadding = (6 * resources.displayMetrics.density).toInt()
+            val hp = (16 * resources.displayMetrics.density).toInt()
+            toggleButton.setPadding(hp, 0, hp, 0)
             topRow.addView(toggleButton)
 
             row.addView(topRow)
-            row.addView(statusView)
 
             fun refresh() {
                 val locked = lockedPackages().contains(info.packageName)
                 toggleButton.text = if (locked) "Unlock" else "Lock"
+                toggleButton.setCompoundDrawablesWithIntrinsicBounds(
+                    if (locked) R.drawable.ic_unlock else R.drawable.ic_lock, 0, 0, 0)
                 statusView.text = if (locked) "🔒 Locked" else ""
                 statusView.visibility = if (locked) View.VISIBLE else View.GONE
             }

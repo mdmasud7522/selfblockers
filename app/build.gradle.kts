@@ -8,6 +8,20 @@ if (!fixedKeystore.exists() && fixedKeystoreB64.exists()) {
     fixedKeystore.writeBytes(Base64.getMimeDecoder().decode(fixedKeystoreB64.readText()))
 }
 
+// NSFW model: committed base64 (split parts) and decoded into assets at
+// build time, so image scanning ships with a real model in the APK.
+val modelB64Parts = (file("src/main/assets").listFiles { f ->
+    f.name.startsWith("nsfw_model.tflite.b64.part")
+}?.sortedBy { it.name } ?: emptyList())
+val modelFile = file("src/main/assets/nsfw_model.tflite")
+if (modelB64Parts.size == 6) {
+    val joined = modelB64Parts.joinToString("") { it.readText() }
+    val bytes = Base64.getMimeDecoder().decode(joined)
+    if (!modelFile.exists() || modelFile.length() != bytes.size.toLong()) {
+        modelFile.writeBytes(bytes)
+    }
+}
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -21,8 +35,8 @@ android {
         applicationId = "com.selfblock.guardian"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
     }
 
     signingConfigs {

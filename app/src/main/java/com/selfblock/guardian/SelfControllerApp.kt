@@ -19,8 +19,12 @@ class SelfControllerApp : Application() {
                 startedActivityCount--
                 if (startedActivityCount <= 0) {
                     startedActivityCount = 0
-                    // Whole app went to background — require the lock again next time.
-                    AppOpenLock.resetSession()
+                    // Whole app went to background. Grace: only re-lock if
+                    // it stays away >60s (checked in AppOpenLock.isVerifiedNow),
+                    // so brief switches don't demand the PIN again instantly.
+                    if (AppOpenLock.verifiedThisSession) {
+                        AppOpenLock.backgroundedAt = System.currentTimeMillis()
+                    }
                 }
             }
 

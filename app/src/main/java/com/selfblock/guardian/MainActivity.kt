@@ -26,9 +26,9 @@ class MainActivity : Activity() {
     private lateinit var savePinButton: Button
     private lateinit var pinLockedText: TextView
 
-    private lateinit var accessibilityButton: Button
-    private lateinit var overlayButton: Button
-    private lateinit var adminButton: Button
+    private lateinit var accessibilityButton: android.view.View
+    private lateinit var overlayButton: android.view.View
+    private lateinit var adminButton: android.view.View
 
     private var lockPromptShowing = false
 
@@ -103,7 +103,7 @@ class MainActivity : Activity() {
             }
         }
 
-        findViewById<Button>(R.id.imageScanButton).setOnClickListener {
+        findViewById<android.view.View>(R.id.imageScanButton).setOnClickListener {
             val hasModel = try {
                 assets.openFd("nsfw_model.tflite").close(); true
             } catch (_: Exception) { false }
@@ -118,39 +118,39 @@ class MainActivity : Activity() {
             )
         }
 
-        findViewById<Button>(R.id.streakButton).setOnClickListener {
+        findViewById<android.view.View>(R.id.streakButton).setOnClickListener {
             startActivity(Intent(this, StreakActivity::class.java))
         }
 
-        findViewById<Button>(R.id.blockAppsButton).setOnClickListener {
+        findViewById<android.view.View>(R.id.blockAppsButton).setOnClickListener {
             startActivity(Intent(this, AppPickerActivity::class.java))
         }
 
-        findViewById<Button>(R.id.appLockButton).setOnClickListener {
+        findViewById<android.view.View>(R.id.appLockButton).setOnClickListener {
             startActivity(Intent(this, AppLockActivity::class.java))
         }
 
-        findViewById<Button>(R.id.customBlockButton).setOnClickListener {
+        findViewById<android.view.View>(R.id.customBlockButton).setOnClickListener {
             startActivity(Intent(this, CustomBlockActivity::class.java))
         }
 
-        findViewById<Button>(R.id.appOpenLockButton).setOnClickListener {
+        findViewById<android.view.View>(R.id.appOpenLockButton).setOnClickListener {
             startActivity(Intent(this, AppOpenLockSetupActivity::class.java))
         }
 
-        findViewById<Button>(R.id.helpButton).setOnClickListener {
+        findViewById<android.view.View>(R.id.helpButton).setOnClickListener {
             startActivity(Intent(this, HelpActivity::class.java))
         }
 
-        findViewById<Button>(R.id.contactDeveloperButton).setOnClickListener {
+        findViewById<android.view.View>(R.id.contactDeveloperButton).setOnClickListener {
             startActivity(Intent(this, ContactDeveloperActivity::class.java))
         }
 
-        findViewById<Button>(R.id.privacyPolicyButton).setOnClickListener {
+        findViewById<android.view.View>(R.id.privacyPolicyButton).setOnClickListener {
             startActivity(Intent(this, PrivacyPolicyActivity::class.java))
         }
 
-        findViewById<Button>(R.id.unlockScreenButton).setOnClickListener {
+        findViewById<android.view.View>(R.id.unlockScreenButton).setOnClickListener {
             startActivity(Intent(this, PinUnlockActivity::class.java))
         }
     }
@@ -186,7 +186,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
 
-        if (AppOpenLock.isConfigured(this) && !AppOpenLock.verifiedThisSession && !lockPromptShowing) {
+        if (AppOpenLock.isConfigured(this) && !AppOpenLock.isVerifiedNow() && !lockPromptShowing) {
             lockPromptShowing = true
             startActivityForResult(
                 Intent(this, AppOpenLockPromptActivity::class.java),
@@ -227,26 +227,26 @@ class MainActivity : Activity() {
     }
 
     private fun refreshStatusIndicators() {
-        applyStatus(accessibilityButton, "Accessibility\nservice", isAccessibilityServiceEnabled(), isLockedDown("accessibility"))
-        applyStatus(overlayButton, "Display over\nother apps", Settings.canDrawOverlays(this), isLockedDown("overlay"))
+        applyStatus(accessibilityButton, R.id.accessibilityToggleDot, isAccessibilityServiceEnabled(), isLockedDown("accessibility"))
+        applyStatus(overlayButton, R.id.overlayToggleDot, Settings.canDrawOverlays(this), isLockedDown("overlay"))
         val dpm = getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager
         val adminOn = dpm.isAdminActive(ComponentName(this, MyDeviceAdminReceiver::class.java))
-        applyStatus(adminButton, "Device admin\nprotection", adminOn, isLockedDown("admin"))
+        applyStatus(adminButton, R.id.adminToggleDot, adminOn, isLockedDown("admin"))
+        applyStatus(findViewById(R.id.imageScanButton), R.id.imageScanToggleDot, ScreenCaptureService.isRunning, false)
     }
 
-    private fun applyStatus(button: Button, label: String, enabled: Boolean, locked: Boolean) {
-        val text = android.text.SpannableString("$label  ●")
-        val dotColor = resources.getColor(
-            if (enabled) R.color.accent_green else R.color.accent_red, theme
-        )
-        text.setSpan(
-            android.text.style.ForegroundColorSpan(dotColor),
-            text.length - 1, text.length,
-            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-        )
-        button.text = text
-        button.isEnabled = !locked
-        button.alpha = if (locked) 0.5f else 1f
+    /** Pill toggle: green dot at top = ON, red dot at bottom = OFF (screenshot style). */
+    private fun applyStatus(tile: android.view.View, dotId: Int, enabled: Boolean, locked: Boolean) {
+        val dot = findViewById<android.view.View>(dotId)
+        val lp = dot.layoutParams as android.widget.FrameLayout.LayoutParams
+        lp.gravity = (if (enabled) android.view.Gravity.TOP else android.view.Gravity.BOTTOM) or
+            android.view.Gravity.CENTER_HORIZONTAL
+        val m = (3 * resources.displayMetrics.density).toInt()
+        lp.topMargin = if (enabled) m else 0
+        lp.bottomMargin = if (enabled) 0 else m
+        dot.layoutParams = lp
+        dot.setBackgroundResource(if (enabled) R.drawable.dot_green else R.drawable.dot_red)
+        tile.alpha = if (locked) 0.55f else 1f
     }
 
     private fun updatePinLockState() {

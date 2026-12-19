@@ -165,8 +165,13 @@ class AppPickerActivity : Activity() {
             val blockForButton = Button(context)
             blockForButton.text = "Block for..."
             blockForButton.isAllCaps = false
+            blockForButton.textSize = 13f
             blockForButton.setTextColor(resources.getColor(R.color.premium_text, theme))
-            blockForButton.setBackgroundResource(R.drawable.button_premium)
+            blockForButton.setBackgroundResource(R.drawable.pill_button)
+            blockForButton.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_timer, 0, 0, 0)
+            blockForButton.compoundDrawablePadding = (6 * resources.displayMetrics.density).toInt()
+            val hp = (14 * resources.displayMetrics.density).toInt()
+            blockForButton.setPadding(hp, 0, hp, 0)
             topRow.addView(blockForButton)
 
             row.addView(topRow)

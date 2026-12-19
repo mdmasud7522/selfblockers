@@ -11,7 +11,13 @@ import android.view.accessibility.AccessibilityNodeInfo
 class BlockAccessibilityService : AccessibilityService() {
 
     companion object {
-        private val unlockedApps = mutableSetOf<String>()
+        // Unlock session lives in UnlockGrace (60s after leaving foreground,
+        // cleared on screen off) so unlocking actually sticks.
+        fun markUnlocked(packageName: String) {
+            UnlockGrace.markUnlocked(packageName)
+            promptingForPackageStatic = ""
+        }
+        @Volatile var promptingForPackageStatic = ""
         private val lastNotifiedAt = mutableMapOf<String, Long>()
         private const val NOTIFY_COOLDOWN_MS = 8_000L
         private const val SCAN_INTERVAL_MS = 350L
@@ -34,28 +40,61 @@ class BlockAccessibilityService : AccessibilityService() {
             "অ্যাপের তথ্য", "আনইনস্টল", "জোর করে বন্ধ"
         )
 
-        fun markUnlocked(packageName: String) { unlockedApps.add(packageName) }
     }
 
     private var lastForegroundPackage = ""
-    private var promptingForPackage = ""
+    private var promptingForPackage: String
+        get() = promptingForPackageStatic
+        set(v) { promptingForPackageStatic = v }
+    private var screenOffReceiver: android.content.BroadcastReceiver? = null
     private var lastScanTime = 0L
     private var lastOverlayAt = 0L
     private var lastAppInfoBlockAt = 0L
     private val handler = Handler(Looper.getMainLooper())
 
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context?, i: android.content.Intent?) {
+                // Screen off ends every App Lock unlock session.
+                UnlockGrace.clearAll()
+                promptingForPackage = ""
+            }
+        }
+        screenOffReceiver = receiver
+        registerReceiver(receiver, android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF))
+    }
+
+    private fun isTransientPackage(pkg: String): Boolean {
+        // Keyboard, SystemUI, recents etc. must never end an unlock session
+        // or count as "leaving" the locked app.
+        val p = pkg.lowercase()
+        return p == "com.android.systemui" || p.contains("inputmethod") ||
+            p.contains("keyboard") || p.contains("gboard") || p.contains("swiftkey") ||
+            p == this.packageName
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
         val packageName = event.packageName?.toString() ?: ""
-        if (packageName.isEmpty() || packageName == this.packageName) return
+        if (packageName.isEmpty() || isTransientPackage(packageName)) return
         val prefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
         val now = System.currentTimeMillis()
 
         if (packageName != lastForegroundPackage) {
-            if (lastForegroundPackage.isNotEmpty()) unlockedApps.remove(lastForegroundPackage)
-            promptingForPackage = ""
+            // Leaving an unlocked app only starts its 60s grace clock;
+            // returning within that window does not re-prompt.
+            if (lastForegroundPackage.isNotEmpty()) UnlockGrace.touch(lastForegroundPackage)
+            if (promptingForPackage.isNotEmpty() && promptingForPackage != packageName &&
+                !UnlockGrace.isUnlocked(promptingForPackage)) {
+                // user went elsewhere without unlocking: allow a fresh prompt later
+                promptingForPackage = ""
+            }
             lastForegroundPackage = packageName
             lastScanTime = 0L
+            prefs.edit().putString("foreground_package", packageName).apply()
+        } else {
+            UnlockGrace.touch(packageName)
         }
 
         // App info / uninstall guard. Only while protection is armed (setup
@@ -72,7 +111,7 @@ class BlockAccessibilityService : AccessibilityService() {
         if (ExcludedApps.isExcluded(this, packageName)) return
 
         val lockedApps = prefs.getStringSet("applock_enabled_packages", emptySet()) ?: emptySet()
-        if (lockedApps.contains(packageName) && !unlockedApps.contains(packageName)) {
+        if (lockedApps.contains(packageName) && !UnlockGrace.isUnlocked(packageName)) {
             if (promptingForPackage != packageName) {
                 promptingForPackage = packageName
                 val intent = Intent(this, AppLockPromptActivity::class.java)
@@ -192,6 +231,7 @@ class BlockAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onDestroy() {
+        screenOffReceiver?.let { try { unregisterReceiver(it) } catch (_: Exception) {} }
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }

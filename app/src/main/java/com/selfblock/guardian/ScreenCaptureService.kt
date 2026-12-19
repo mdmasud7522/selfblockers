@@ -26,6 +26,8 @@ class ScreenCaptureService : Service() {
         private const val NOTIF_CHANNEL = "guardian_capture"
         private const val NOTIF_ID = 42
         private const val CAPTURE_INTERVAL_MS = 2000L
+        @Volatile var isRunning = false
+            private set
     }
 
     private var mediaProjection: MediaProjection? = null
@@ -42,6 +44,7 @@ class ScreenCaptureService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForeground(NOTIF_ID, buildNotification())
+        isRunning = true
 
         if (!classifier.isReady()) {
             // No nsfw_model.tflite in assets: degrade gracefully, do not
@@ -98,6 +101,11 @@ class ScreenCaptureService : Service() {
     }
 
     private fun captureFrameAndClassify() {
+        // Never scan banking/crypto/excluded apps (foreground tracked by
+        // the accessibility service); frames are classified locally only.
+        val fg = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
+            .getString("foreground_package", "") ?: ""
+        if (fg.isNotEmpty() && (fg == packageName || ExcludedApps.isExcluded(this, fg))) return
         val image = imageReader?.acquireLatestImage() ?: return
         try {
             val bitmap = imageToBitmap(image)
@@ -141,6 +149,7 @@ class ScreenCaptureService : Service() {
     }
 
     override fun onDestroy() {
+        isRunning = false
         super.onDestroy()
         handler.removeCallbacksAndMessages(null)
         virtualDisplay?.release()

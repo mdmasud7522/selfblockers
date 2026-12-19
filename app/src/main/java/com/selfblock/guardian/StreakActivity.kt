@@ -17,14 +17,14 @@ class StreakActivity : Activity() {
     private var ticking = true
 
     private val quotes = listOf(
-        "Every hour you hold firm makes the next one easier.",
-        "You are not starting over — you are starting stronger.",
-        "Discipline today is peace tomorrow.",
-        "One small win right now is worth more than a perfect plan later.",
-        "The urge is temporary. Your reasons are not.",
-        "Every day you choose yourself is a day you win.",
-        "Small, steady steps build an iron will.",
-        "You don't have to see the whole staircase, just take the next step."
+        "The urge is temporary. Your reasons are not." to "Heraclitus",
+        "Every hour you hold firm makes the next one easier." to "Self Controller",
+        "You are not starting over — you are starting stronger." to "Self Controller",
+        "Discipline today is peace tomorrow." to "Self Controller",
+        "One small win right now is worth more than a perfect plan later." to "Self Controller",
+        "Every day you choose yourself is a day you win." to "Self Controller",
+        "Small, steady steps build an iron will." to "Self Controller",
+        "You don't have to see the whole staircase, just take the next step." to "Martin Luther King Jr."
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -34,15 +34,17 @@ class StreakActivity : Activity() {
         daysText = findViewById(R.id.streakDaysText)
         timeText = findViewById(R.id.streakTimeText)
         val quoteText = findViewById<TextView>(R.id.streakQuoteText)
-        quoteText.text = quotes[Random.nextInt(quotes.size)]
+        val (quote, author) = quotes[Random.nextInt(quotes.size)]
+        quoteText.text = "\u201C$quote\u201D"
+        findViewById<TextView>(R.id.streakQuoteAuthor).text = "- $author"
 
         findViewById<Button>(R.id.streakResetButton).setOnClickListener {
             confirmReset()
         }
-        findViewById<Button>(R.id.streakRankButton).setOnClickListener {
+        findViewById<android.view.View>(R.id.streakRankButton).setOnClickListener {
             showRank()
         }
-        findViewById<Button>(R.id.streakHistoryButton).setOnClickListener {
+        findViewById<android.view.View>(R.id.streakHistoryButton).setOnClickListener {
             showHistory()
         }
         findViewById<Button>(R.id.streakSetButton).setOnClickListener {
@@ -90,13 +92,18 @@ class StreakActivity : Activity() {
         val seconds = (elapsed / 1000L) % 60
 
         daysText.text = "$days Days"
-        updateRankCard(days)
+        // Ring = progress inside the current day: empty at day start,
+        // full at 24h, then the next day starts from the beginning again.
+        val dayFraction = (elapsed % 86_400_000L).toFloat() / 86_400_000f
+        findViewById<StreakRingView>(R.id.streakRing).fraction = dayFraction
+        updateRankCard(elapsed)
         timeText.text = String.format("%02d:%02d:%02d", hours, minutes, seconds)
 
         handler.postDelayed({ tick() }, 1000)
     }
 
-    private fun updateRankCard(days: Long) {
+    private fun updateRankCard(elapsedMs: Long) {
+        val days = elapsedMs / 86_400_000L
         val tiers = listOf(0L to "Scout", 1L to "Private", 3L to "Corporal",
             7L to "Sergeant", 14L to "Lieutenant", 30L to "Captain",
             60L to "Major", 90L to "General")
@@ -105,14 +112,19 @@ class StreakActivity : Activity() {
         findViewById<TextView>(R.id.rankTitleText).text =
             "CURRENT RANK: ${current.second.uppercase()}"
         val nextText = findViewById<TextView>(R.id.rankNextText)
+        val nextLine = findViewById<TextView>(R.id.rankNextLineText)
         val progress = findViewById<android.widget.ProgressBar>(R.id.rankProgress)
         if (next == null) {
             nextText.text = "Highest rank reached"
-            progress.progress = 100
+            nextLine.text = ""
+            progress.progress = 1000
         } else {
-            nextText.text = "Reach ${next.first} day(s) to level up — Next: ${next.second}"
-            val span = (next.first - current.first).coerceAtLeast(1)
-            progress.progress = (((days - current.first) * 100) / span).toInt().coerceIn(0, 100)
+            val remaining = next.first - days
+            nextText.text = "Reach $remaining day${if (remaining == 1L) "" else "s"} to level up"
+            nextLine.text = "Next: ${next.second} (Reach ${next.first} days)"
+            val spanMs = (next.first - current.first).coerceAtLeast(1) * 86_400_000L
+            val doneMs = elapsedMs - current.first * 86_400_000L
+            progress.progress = ((doneMs * 1000) / spanMs).toInt().coerceIn(0, 1000)
         }
     }
 

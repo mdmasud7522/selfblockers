@@ -1,14 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="premium_bg_top">#F4F6F9</color>
-    <color name="premium_bg_bottom">#E8ECF2</color>
-    <color name="premium_gold">#66788F</color>
-    <color name="premium_gold_light">#151A22</color>
-    <color name="premium_card">#FFFFFF</color>
-    <color name="premium_card_border">#E1E6EE</color>
-    <color name="premium_text">#151A22</color>
-    <color name="premium_text_muted">#5E6A7A</color>
-    <color name="accent_red">#F04452</color>
-    <color name="accent_green">#22B573</color>
-    <color name="accent_amber">#B7791F</color>
+    <color name="sc_bg_gray">#E7EBF0</color>
+    <color name="sc_glass_fill">#B8FFFFFF</color>
+    <color name="sc_glass_strong">#DCFFFFFF</color>
+    <color name="sc_glass_border">#E6FFFFFF</color>
+    <color name="sc_text_primary">#14181F</color>
+    <color name="sc_text_muted">#5A6370</color>
+    <color name="sc_green">#16A34A</color>
+    <color name="sc_red">#EF4444</color>
+    <color name="sc_pill_track">#D9DFE6</color>
+    <color name="premium_bg_top">#EDF0F4</color>
+    <color name="premium_bg_bottom">#E7EBF0</color>
+    <color name="premium_gold">#4B5563</color>
+    <color name="premium_gold_light">#14181F</color>
+    <color name="premium_card">#DCFFFFFF</color>
+    <color name="premium_card_border">#E6FFFFFF</color>
+    <color name="premium_text">#14181F</color>
+    <color name="premium_text_muted">#5A6370</color>
+    <color name="accent_red">#EF4444</color>
+    <color name="accent_green">#16A34A</color>
+    <color name="accent_amber">#B45309</color>
 </resources>

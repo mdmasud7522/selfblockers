@@ -1,80 +1,87 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent" android:layout_height="match_parent">
-    <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
-        android:scaleType="centerCrop" android:src="@drawable/bg_premium" android:contentDescription="@null" />
-    <ScrollView android:layout_width="match_parent" android:layout_height="match_parent">
+    android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/bg_premium">
+    <ScrollView android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="vertical" android:padding="22dp">
-        <TextView android:layout_width="48dp" android:layout_height="48dp"
-            android:text="←" android:textSize="24sp" android:textColor="@color/premium_text"
-            android:gravity="start|center_vertical" android:clickable="true" android:focusable="true"
-            android:onClick="goBack" />
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginTop="6dp" android:text="IRON WILL" android:textSize="28sp" android:textStyle="bold"
-            android:textColor="@color/premium_text" />
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginTop="4dp" android:text="Self Controller • Streak Tracker"
-            android:textColor="@color/premium_text_muted" />
-        <FrameLayout android:layout_width="280dp" android:layout_height="280dp"
-            android:layout_gravity="center_horizontal" android:layout_marginTop="28dp"
-            android:background="@drawable/circle_white">
-            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
-                android:src="@drawable/ring_track" android:contentDescription="@null" />
-            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
-                android:src="@drawable/ring_decorative" android:contentDescription="@null" />
+        android:orientation="vertical" android:padding="20dp">
+        <TextView android:layout_width="48dp" android:layout_height="42dp" android:text="←" android:textSize="26sp"
+            android:textColor="@color/sc_text_primary" android:gravity="start|center_vertical"
+            android:clickable="true" android:focusable="true" android:onClick="goBack"/>
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp"
+            android:text="IRON WILL" android:textSize="30sp" android:textStyle="bold" android:textColor="@color/sc_text_primary"/>
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp"
+            android:text="Self Controller • Streak Tracker" android:textSize="14sp" android:textColor="@color/sc_text_muted"/>
+        <FrameLayout android:layout_width="272dp" android:layout_height="272dp"
+            android:layout_gravity="center_horizontal" android:layout_marginTop="24dp">
+            <com.selfblock.guardian.StreakRingView android:id="@+id/streakRing"
+                android:layout_width="match_parent" android:layout_height="match_parent"/>
             <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:layout_gravity="center" android:orientation="vertical"
-                android:gravity="center_horizontal">
-                <TextView android:id="@+id/streakDaysText" android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:text="0 Days" android:textSize="40sp"
-                    android:textStyle="bold" android:textColor="@color/premium_text" />
-                <TextView android:id="@+id/streakTimeText" android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:text="00:00:00" android:textSize="20sp"
-                    android:textColor="@color/premium_text_muted" />
+                android:layout_gravity="center" android:orientation="vertical" android:gravity="center_horizontal">
+                <TextView android:id="@+id/streakDaysText" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="0 Days" android:textSize="40sp" android:textStyle="bold" android:textColor="@color/sc_text_primary"/>
+                <TextView android:id="@+id/streakTimeText" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="00:00:00" android:textSize="19sp" android:textColor="@color/sc_text_muted"/>
             </LinearLayout>
         </FrameLayout>
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:orientation="horizontal" android:gravity="center_horizontal"
-            android:layout_marginTop="24dp">
-            <Button android:id="@+id/streakResetButton" android:layout_width="wrap_content"
-                android:layout_height="52dp" android:layout_marginEnd="10dp" android:text="Reset streak"
-                android:textColor="@color/premium_text" android:textAllCaps="false"
-                android:background="@drawable/button_premium" />
-            <Button android:id="@+id/streakSetButton" android:layout_width="wrap_content"
-                android:layout_height="52dp" android:text="Set" android:textColor="@color/premium_text"
-                android:textAllCaps="false" android:background="@drawable/button_premium" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal"
+            android:gravity="center_horizontal" android:layout_marginTop="22dp">
+            <Button android:id="@+id/streakResetButton" android:layout_width="wrap_content" android:layout_height="50dp"
+                android:layout_marginEnd="10dp" android:text="Reset streak" android:textSize="14sp" android:textStyle="bold"
+                android:textColor="@color/sc_text_primary" android:textAllCaps="false"
+                android:drawableStart="@drawable/ic_refresh" android:drawablePadding="8dp" android:paddingStart="18dp" android:paddingEnd="18dp"
+                android:background="@drawable/pill_button"/>
+            <Button android:id="@+id/streakSetButton" android:layout_width="wrap_content" android:layout_height="50dp"
+                android:text="Set" android:textSize="14sp" android:textStyle="bold" android:textColor="@color/sc_text_primary"
+                android:textAllCaps="false" android:drawableStart="@drawable/ic_calendar" android:drawablePadding="8dp"
+                android:paddingStart="20dp" android:paddingEnd="20dp" android:background="@drawable/pill_button"/>
         </LinearLayout>
-        <TextView android:id="@+id/streakQuoteText" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:layout_marginTop="20dp" android:padding="18dp"
-            android:gravity="center" android:background="@drawable/card_bg"
-            android:text="Every hour you hold firm makes the next one easier."
-            android:textColor="@color/premium_text" android:textStyle="italic" />
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:orientation="horizontal" android:layout_marginTop="16dp">
-            <Button android:id="@+id/streakRankButton" android:layout_width="0dp"
-                android:layout_height="92dp" android:layout_weight="1" android:layout_marginEnd="8dp"
-                android:text="My Rank" android:textColor="@color/premium_text" android:textAllCaps="false"
-                android:drawableTop="@drawable/ic_streak" android:drawablePadding="6dp"
-                android:background="@drawable/button_premium" />
-            <Button android:id="@+id/streakHistoryButton" android:layout_width="0dp"
-                android:layout_height="92dp" android:layout_weight="1"
-                android:text="History" android:textColor="@color/premium_text" android:textAllCaps="false"
-                android:drawableTop="@drawable/ic_key" android:drawablePadding="6dp"
-                android:background="@drawable/button_premium" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
+            android:layout_marginTop="18dp" android:padding="18dp" android:background="@drawable/card_bg">
+            <TextView android:id="@+id/streakQuoteText" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:gravity="center" android:text="&quot;The urge is temporary. Your reasons are not.&quot;"
+                android:textSize="16sp" android:textStyle="italic" android:textColor="@color/sc_text_primary"/>
+            <TextView android:id="@+id/streakQuoteAuthor" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="6dp" android:gravity="center" android:text="- Heraclitus"
+                android:textSize="13sp" android:textColor="@color/sc_text_muted"/>
         </LinearLayout>
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:orientation="vertical" android:layout_marginTop="16dp" android:padding="18dp"
-            android:background="@drawable/card_bg">
-            <TextView android:id="@+id/rankTitleText" android:layout_width="wrap_content"
-                android:layout_height="wrap_content" android:text="CURRENT RANK: SCOUT"
-                android:textStyle="bold" android:textColor="@color/premium_text" />
-            <TextView android:id="@+id/rankNextText" android:layout_width="wrap_content"
-                android:layout_height="wrap_content" android:layout_marginTop="4dp"
-                android:text="Reach 1 day to level up" android:textColor="@color/premium_text_muted" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="14dp">
+            <LinearLayout android:id="@+id/streakRankButton" android:layout_width="0dp" android:layout_height="96dp" android:layout_weight="1"
+                android:layout_marginEnd="10dp" android:orientation="vertical" android:gravity="center"
+                android:background="@drawable/card_bg" android:clickable="true" android:focusable="true">
+                <ImageView android:layout_width="30dp" android:layout_height="30dp" android:src="@drawable/ic_medal" android:contentDescription="@null"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp"
+                    android:text="My Rank" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/sc_text_primary"/>
+            </LinearLayout>
+            <LinearLayout android:id="@+id/streakHistoryButton" android:layout_width="0dp" android:layout_height="96dp" android:layout_weight="1"
+                android:orientation="vertical" android:gravity="center" android:background="@drawable/card_bg"
+                android:clickable="true" android:focusable="true">
+                <ImageView android:layout_width="30dp" android:layout_height="30dp" android:src="@drawable/ic_history" android:contentDescription="@null"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp"
+                    android:text="History" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/sc_text_primary"/>
+            </LinearLayout>
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
+            android:layout_marginTop="14dp" android:padding="18dp" android:background="@drawable/card_bg">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+                <FrameLayout android:layout_width="42dp" android:layout_height="42dp" android:background="@drawable/icon_chip">
+                    <ImageView android:layout_width="26dp" android:layout_height="26dp" android:layout_gravity="center"
+                        android:src="@drawable/ic_badge" android:contentDescription="@null"/>
+                </FrameLayout>
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                    android:layout_marginStart="12dp" android:orientation="vertical">
+                    <TextView android:id="@+id/rankTitleText" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="CURRENT RANK: SCOUT" android:textSize="14sp" android:textStyle="bold" android:textColor="@color/sc_text_primary"/>
+                    <TextView android:id="@+id/rankNextText" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp" android:text="Reach 1 day to level up"
+                        android:textSize="13sp" android:textColor="@color/sc_text_muted"/>
+                </LinearLayout>
+            </LinearLayout>
             <ProgressBar android:id="@+id/rankProgress" style="?android:attr/progressBarStyleHorizontal"
-                android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:layout_marginTop="12dp" android:max="100" android:progress="0" />
+                android:layout_width="match_parent" android:layout_height="8dp" android:layout_marginTop="14dp"
+                android:max="1000" android:progress="0" android:progressDrawable="@drawable/progress_track"/>
+            <TextView android:id="@+id/rankNextLineText" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="8dp" android:text="Next: Private (Reach 3 days)"
+                android:textSize="13sp" android:textColor="@color/sc_text_muted"/>
         </LinearLayout>
     </LinearLayout>
     </ScrollView>

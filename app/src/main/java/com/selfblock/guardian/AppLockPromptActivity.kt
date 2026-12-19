@@ -28,6 +28,15 @@ class AppLockPromptActivity : Activity() {
                 .getString("applock_pin_hash", null)
             if (storedHash != null && hash(entered) == storedHash) {
                 BlockAccessibilityService.markUnlocked(targetPackage)
+                // Bring the unlocked app back to front explicitly so the
+                // user lands in it (and the grace session keeps it open).
+                try {
+                    val launch = packageManager.getLaunchIntentForPackage(targetPackage)
+                    if (launch != null) {
+                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                        startActivity(launch)
+                    }
+                } catch (_: Exception) {}
                 finish()
             } else {
                 Toast.makeText(this, "Wrong password", Toast.LENGTH_SHORT).show()
