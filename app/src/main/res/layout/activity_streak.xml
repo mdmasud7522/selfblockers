@@ -6,15 +6,21 @@
     <ScrollView android:layout_width="match_parent" android:layout_height="match_parent">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="vertical" android:padding="22dp">
+        <TextView android:layout_width="48dp" android:layout_height="48dp"
+            android:text="←" android:textSize="24sp" android:textColor="@color/premium_text"
+            android:gravity="start|center_vertical" android:clickable="true" android:focusable="true"
+            android:onClick="goBack" />
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="IRON WILL" android:textSize="28sp" android:textStyle="bold"
+            android:layout_marginTop="6dp" android:text="IRON WILL" android:textSize="28sp" android:textStyle="bold"
             android:textColor="@color/premium_text" />
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:layout_marginTop="4dp" android:text="Self Controller • Streak Tracker"
             android:textColor="@color/premium_text_muted" />
         <FrameLayout android:layout_width="280dp" android:layout_height="280dp"
             android:layout_gravity="center_horizontal" android:layout_marginTop="28dp"
-            android:background="@drawable/card_bg">
+            android:background="@drawable/circle_white">
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+                android:src="@drawable/ring_track" android:contentDescription="@null" />
             <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
                 android:src="@drawable/ring_decorative" android:contentDescription="@null" />
             <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
