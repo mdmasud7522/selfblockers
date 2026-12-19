@@ -15,31 +15,9 @@ android {
         versionName = "1.2"
     }
 
-    // Fixed personal signing key: decode app/debug.keystore.b64 on the fly
-    // so every CI build is signed with the same key and installs as an update.
-    val fixedKeystoreB64 = file("debug.keystore.b64")
-    val fixedKeystore = file("debug.keystore")
-    if (!fixedKeystore.exists() && fixedKeystoreB64.exists()) {
-        fixedKeystore.writeBytes(
-            java.util.Base64.getMimeDecoder().decode(fixedKeystoreB64.readText())
-        )
-    }
-    signingConfigs {
-        getByName("debug") {
-            if (fixedKeystore.exists()) {
-                storeFile = fixedKeystore
-                storeType = "PKCS12"
-                storePassword = "android"
-                keyAlias = "androiddebugkey"
-                keyPassword = "android"
-            }
-        }
-    }
-
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
         }
     }
     androidResources {
