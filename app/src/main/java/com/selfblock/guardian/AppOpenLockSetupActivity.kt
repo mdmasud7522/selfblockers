@@ -99,4 +99,6 @@ class AppOpenLockSetupActivity : FragmentActivity() {
         val bytes = MessageDigest.getInstance("SHA-256").digest(input.toByteArray())
         return bytes.joinToString("") { "%02x".format(it) }
     }
+
+    fun goBack(view: android.view.View) { finish() }
 }
