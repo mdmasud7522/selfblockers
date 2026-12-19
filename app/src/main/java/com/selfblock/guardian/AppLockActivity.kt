@@ -167,6 +167,7 @@ class AppLockActivity : Activity() {
             row.orientation = LinearLayout.VERTICAL
             val pad = (12 * resources.displayMetrics.density).toInt()
             row.setPadding(pad, pad, pad, pad)
+            row.setBackgroundResource(R.drawable.row_card)
 
             val topRow = LinearLayout(context)
             topRow.orientation = LinearLayout.HORIZONTAL
@@ -183,16 +184,17 @@ class AppLockActivity : Activity() {
             labelParams.marginStart = pad
             labelView.layoutParams = labelParams
             labelView.text = label
+            labelView.textSize = 16f
             labelView.setTextColor(resources.getColor(R.color.premium_text, theme))
             topRow.addView(labelView)
 
             val statusView = TextView(context)
-            statusView.setTextColor(resources.getColor(R.color.premium_gold_light, theme))
+            statusView.setTextColor(resources.getColor(R.color.accent_amber, theme))
             statusView.textSize = 12f
 
             val toggleButton = Button(context)
             toggleButton.isAllCaps = false
-            toggleButton.setTextColor(resources.getColor(R.color.premium_gold_light, theme))
+            toggleButton.setTextColor(resources.getColor(R.color.premium_text, theme))
             toggleButton.setBackgroundResource(R.drawable.button_premium)
             topRow.addView(toggleButton)
 
@@ -221,4 +223,6 @@ class AppLockActivity : Activity() {
             return row
         }
     }
+
+    fun goBack(view: android.view.View) { finish() }
 }
