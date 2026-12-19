@@ -104,6 +104,13 @@ class MainActivity : Activity() {
         }
 
         findViewById<Button>(R.id.imageScanButton).setOnClickListener {
+            val hasModel = try {
+                assets.openFd("nsfw_model.tflite").close(); true
+            } catch (_: Exception) { false }
+            if (!hasModel) {
+                Toast.makeText(this, "Image scanning model is not installed yet. Keyword blocking still works.", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
             val projectionManager =
                 getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             startActivityForResult(
@@ -190,7 +197,6 @@ class MainActivity : Activity() {
 
         if (DeviceOwnerHelper.isDeviceOwner(this)) {
             DeviceOwnerHelper.lockDownUninstall(this)
-            Toast.makeText(this, "Device Owner mode active — uninstall is blocked at the OS level.", Toast.LENGTH_LONG).show()
         }
         updatePinLockState()
         refreshStatusIndicators()
@@ -221,11 +227,11 @@ class MainActivity : Activity() {
     }
 
     private fun refreshStatusIndicators() {
-        applyStatus(accessibilityButton, "2. Enable Accessibility Service", isAccessibilityServiceEnabled(), isLockedDown("accessibility"))
-        applyStatus(overlayButton, "3. Allow 'display over other apps'", Settings.canDrawOverlays(this), isLockedDown("overlay"))
+        applyStatus(accessibilityButton, "Accessibility", isAccessibilityServiceEnabled(), isLockedDown("accessibility"))
+        applyStatus(overlayButton, "Display over other apps", Settings.canDrawOverlays(this), isLockedDown("overlay"))
         val dpm = getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager
         val adminOn = dpm.isAdminActive(ComponentName(this, MyDeviceAdminReceiver::class.java))
-        applyStatus(adminButton, "4. Activate Device Admin protection", adminOn, isLockedDown("admin"))
+        applyStatus(adminButton, "Device admin", adminOn, isLockedDown("admin"))
     }
 
     private fun applyStatus(button: Button, label: String, enabled: Boolean, locked: Boolean) {

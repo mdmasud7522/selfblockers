@@ -51,9 +51,9 @@ object CustomBlocklist {
 
     fun containsBlocked(prefs: android.content.SharedPreferences, raw: String?): Boolean {
         if (raw.isNullOrBlank()) return false
-        val text = raw.lowercase()
-        if (getDomains(prefs).any { text.contains(it) }) return true
-        if (getWords(prefs).any { text.contains(it) }) return true
+        val text = KeywordBlocklist.normalize(raw)
+        if (getDomains(prefs).any { text.contains(KeywordBlocklist.normalize(it)) }) return true
+        if (getWords(prefs).any { text.contains(KeywordBlocklist.normalize(it)) }) return true
         return false
     }
 

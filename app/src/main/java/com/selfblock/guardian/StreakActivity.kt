@@ -45,11 +45,28 @@ class StreakActivity : Activity() {
         findViewById<Button>(R.id.streakHistoryButton).setOnClickListener {
             showHistory()
         }
+        findViewById<Button>(R.id.streakSetButton).setOnClickListener {
+            val prefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
+            val start = prefs.getLong("streak_start", System.currentTimeMillis())
+            val cal = java.util.Calendar.getInstance().apply { timeInMillis = start }
+            android.app.DatePickerDialog(this, { _, year, month, day ->
+                val chosen = java.util.Calendar.getInstance().apply {
+                    set(year, month, day, 0, 0, 0); set(java.util.Calendar.MILLISECOND, 0)
+                }
+                if (chosen.timeInMillis > System.currentTimeMillis()) {
+                    android.widget.Toast.makeText(this, "Start date cannot be in the future.", android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    prefs.edit().putLong("streak_start", chosen.timeInMillis).apply()
+                }
+            }, cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH),
+                cal.get(java.util.Calendar.DAY_OF_MONTH)).show()
+        }
     }
 
     override fun onResume() {
         super.onResume()
         ticking = true
+        handler.removeCallbacksAndMessages(null)
         tick()
     }
 
@@ -66,16 +83,37 @@ class StreakActivity : Activity() {
             start = System.currentTimeMillis()
             prefs.edit().putLong("streak_start", start).apply()
         }
-        val elapsed = System.currentTimeMillis() - start
+        val elapsed = maxOf(0L, System.currentTimeMillis() - start)
         val days = elapsed / 86_400_000L
         val hours = (elapsed / 3_600_000L) % 24
         val minutes = (elapsed / 60_000L) % 60
         val seconds = (elapsed / 1000L) % 60
 
-        daysText.text = "$days day" + if (days == 1L) "" else "s"
+        daysText.text = "$days Days"
+        updateRankCard(days)
         timeText.text = String.format("%02d:%02d:%02d", hours, minutes, seconds)
 
         handler.postDelayed({ tick() }, 1000)
+    }
+
+    private fun updateRankCard(days: Long) {
+        val tiers = listOf(0L to "Scout", 1L to "Private", 3L to "Corporal",
+            7L to "Sergeant", 14L to "Lieutenant", 30L to "Captain",
+            60L to "Major", 90L to "General")
+        val current = tiers.last { days >= it.first }
+        val next = tiers.firstOrNull { days < it.first }
+        findViewById<TextView>(R.id.rankTitleText).text =
+            "CURRENT RANK: ${current.second.uppercase()}"
+        val nextText = findViewById<TextView>(R.id.rankNextText)
+        val progress = findViewById<android.widget.ProgressBar>(R.id.rankProgress)
+        if (next == null) {
+            nextText.text = "Highest rank reached"
+            progress.progress = 100
+        } else {
+            nextText.text = "Reach ${next.first} day(s) to level up — Next: ${next.second}"
+            val span = (next.first - current.first).coerceAtLeast(1)
+            progress.progress = (((days - current.first) * 100) / span).toInt().coerceIn(0, 100)
+        }
     }
 
     private fun confirmReset() {
@@ -104,10 +142,11 @@ class StreakActivity : Activity() {
         val start = prefs.getLong("streak_start", System.currentTimeMillis())
         val days = (System.currentTimeMillis() - start) / 86_400_000L
         val (badge, label) = when {
-            days >= 90 -> "🏆" to "Iron Will"
-            days >= 30 -> "🥇" to "Unbreakable"
-            days >= 7 -> "🥈" to "Builder"
-            else -> "🥉" to "Beginner"
+            days >= 90 -> "🏆" to "General"
+            days >= 30 -> "🥇" to "Captain"
+            days >= 7 -> "🥈" to "Sergeant"
+            days >= 3 -> "🎖" to "Private"
+            else -> "🥉" to "Scout"
         }
         AlertDialog.Builder(this)
             .setTitle("$badge $label")

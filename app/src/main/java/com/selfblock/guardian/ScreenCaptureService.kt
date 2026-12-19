@@ -44,8 +44,15 @@ class ScreenCaptureService : Service() {
         startForeground(NOTIF_ID, buildNotification())
 
         if (!classifier.isReady()) {
-            return START_STICKY
+            // No nsfw_model.tflite in assets: degrade gracefully, do not
+            // keep a foreground service (or capture prompt loop) running.
+            android.widget.Toast.makeText(
+                this, "Image scanning model is not installed yet.",
+                android.widget.Toast.LENGTH_LONG).show()
+            stopSelf()
+            return START_NOT_STICKY
         }
+        if (mediaProjection != null) return START_STICKY // already capturing
 
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, -1) ?: -1
         val resultData = intent?.getParcelableExtra<Intent>(EXTRA_RESULT_DATA)
@@ -57,6 +64,9 @@ class ScreenCaptureService : Service() {
         val projectionManager =
             getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         mediaProjection = projectionManager.getMediaProjection(resultCode, resultData)
+        mediaProjection?.registerCallback(object : MediaProjection.Callback() {
+            override fun onStop() { stopSelf() }
+        }, handler)
         startCapture()
         return START_STICKY
     }
@@ -91,7 +101,7 @@ class ScreenCaptureService : Service() {
         val image = imageReader?.acquireLatestImage() ?: return
         try {
             val bitmap = imageToBitmap(image)
-            val score = classifier.classify(bitmap)
+            val score = try { classifier.classify(bitmap) } finally { bitmap.recycle() }
             if (score != null && score >= NsfwClassifier.BLOCK_THRESHOLD) {
                 val blockIntent = Intent(this, BlockOverlayActivity::class.java)
                 blockIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

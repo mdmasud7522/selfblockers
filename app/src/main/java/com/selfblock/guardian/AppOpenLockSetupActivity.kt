@@ -57,8 +57,10 @@ class AppOpenLockSetupActivity : FragmentActivity() {
             val usePin = pinCheckbox.isChecked
             val useFingerprint = fingerprintCheckbox.isChecked
 
-            if (!usePin && !useFingerprint) {
-                Toast.makeText(this, "Choose at least one: PIN or fingerprint.", Toast.LENGTH_SHORT).show()
+            if (!usePin) {
+                // PIN is required as fallback: fingerprint-only can lock the
+                // user out permanently if biometrics stop working.
+                Toast.makeText(this, "Set a PIN too — it is the fallback if fingerprint fails.", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
 

@@ -39,7 +39,9 @@ class NsfwClassifier(context: Context) {
         val resized = Bitmap.createScaledBitmap(bitmap, INPUT_SIZE, INPUT_SIZE, true)
         val input = bitmapToByteBuffer(resized)
         val output = Array(1) { FloatArray(1) }
-        model.run(input, output)
+        try { model.run(input, output) } finally {
+            if (resized !== bitmap) resized.recycle()
+        }
         return output[0][0]
     }
 

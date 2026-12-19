@@ -161,7 +161,7 @@ class AppPickerActivity : Activity() {
             topRow.addView(labelView)
 
             val blockForButton = Button(context)
-            blockForButton.text = "Block for"
+            blockForButton.text = "Block for..."
             blockForButton.isAllCaps = false
             blockForButton.setTextColor(resources.getColor(R.color.premium_gold_light, theme))
             blockForButton.setBackgroundResource(R.drawable.button_premium)

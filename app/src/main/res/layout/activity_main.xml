@@ -1,285 +1,123 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent">
-
-    <ImageView
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:scaleType="centerCrop"
-        android:src="@drawable/bg_premium"
-        android:contentDescription="@null" />
-
-    <ScrollView
-        android:layout_width="match_parent"
-        android:layout_height="match_parent">
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="24dp">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Guardian Setup"
-            android:textSize="26sp"
-            android:textStyle="bold"
-            android:textColor="@color/premium_gold_light" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:text="Do these steps in order. Each one is required for blocking to work."
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+        android:scaleType="centerCrop" android:src="@drawable/bg_premium" android:contentDescription="@null" />
+    <ScrollView android:layout_width="match_parent" android:layout_height="match_parent">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="22dp">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="Guardian Setup" android:textSize="28sp" android:textStyle="bold"
+            android:textColor="@color/premium_text" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="4dp" android:text="Self Controller • Setup"
             android:textColor="@color/premium_text_muted" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:layout_marginTop="24dp"
-            android:background="@drawable/card_bg">
-
-            <EditText
-                android:id="@+id/pinSetupInput"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:inputType="numberPassword"
-                android:hint="Choose an unlock PIN"
-                android:textColor="@color/premium_text"
-                android:textColorHint="@color/premium_text_muted"
-                android:background="@drawable/input_premium" />
-
-            <Button
-                android:id="@+id/savePinButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:text="1. Save PIN (give this to someone else, not yourself)"
-                android:textColor="@color/premium_gold_light"
-                android:textAllCaps="false"
-                android:drawableStart="@drawable/ic_lock"
-                android:drawablePadding="14dp"
-                android:paddingStart="16dp"
-                android:paddingEnd="16dp"
-                android:gravity="start|center_vertical"
-                android:background="@drawable/button_premium" />
-
-            <TextView
-                android:id="@+id/pinLockedText"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="🔒 A PIN is already set and locked. Only the 'I know the PIN' button below can change it."
-                android:textColor="@color/premium_gold_light"
-                android:visibility="gone" />
-
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="Do these steps in order. Each one is required for blocking to work."
+            android:textColor="@color/premium_text" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:layout_marginTop="18dp"
+            android:background="@drawable/card_bg" android:padding="16dp">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="Choose an unlock PIN" android:textColor="@color/premium_text"
+                android:textSize="16sp" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal" android:layout_marginTop="12dp">
+                <EditText android:id="@+id/pinSetupInput" android:layout_width="0dp"
+                    android:layout_height="56dp" android:layout_weight="1"
+                    android:inputType="numberPassword" android:hint="[ • • • • ]"
+                    android:textColor="@color/premium_text"
+                    android:textColorHint="@color/premium_text_muted"
+                    android:background="@drawable/input_premium" />
+                <Button android:id="@+id/savePinButton" android:layout_width="wrap_content"
+                    android:layout_height="56dp" android:layout_marginStart="10dp"
+                    android:text="Confirm PIN" android:textColor="@color/premium_text"
+                    android:textAllCaps="false" android:drawableStart="@drawable/ic_lock"
+                    android:drawablePadding="8dp" android:background="@drawable/button_premium" />
+            </LinearLayout>
+            <TextView android:id="@+id/pinLockedText" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginTop="8dp"
+                android:text="🔒 A PIN is already set and locked."
+                android:textColor="@color/premium_text_muted" android:visibility="gone" />
         </LinearLayout>
-
-        <Button
-            android:id="@+id/accessibilityButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:text="2. Enable Accessibility Service"
-            android:textColor="@color/premium_gold_light"
-            android:textAllCaps="false"
-            android:drawableStart="@drawable/ic_accessibility"
-            android:drawablePadding="14dp"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:gravity="start|center_vertical"
-            android:background="@drawable/button_premium" />
-
-        <Button
-            android:id="@+id/overlayButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:text="3. Allow 'display over other apps'"
-            android:textColor="@color/premium_gold_light"
-            android:textAllCaps="false"
-            android:drawableStart="@drawable/ic_overlay"
-            android:drawablePadding="14dp"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:gravity="start|center_vertical"
-            android:background="@drawable/button_premium" />
-
-        <Button
-            android:id="@+id/adminButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:text="4. Activate Device Admin protection"
-            android:textColor="@color/premium_gold_light"
-            android:textAllCaps="false"
-            android:drawableStart="@drawable/ic_admin_shield"
-            android:drawablePadding="14dp"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:gravity="start|center_vertical"
-            android:background="@drawable/button_premium" />
-
-        <Button
-            android:id="@+id/imageScanButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:text="5. Enable image scanning (needs model file, see README)"
-            android:textColor="@color/premium_gold_light"
-            android:textAllCaps="false"
-            android:drawableStart="@drawable/ic_scan"
-            android:drawablePadding="14dp"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:gravity="start|center_vertical"
-            android:background="@drawable/button_premium" />
-
-        <Button
-            android:id="@+id/streakButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:text="Iron Will Setting"
-            android:textColor="@color/premium_gold_light"
-            android:textAllCaps="false"
-            android:drawableStart="@drawable/ic_streak"
-            android:drawablePadding="14dp"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:gravity="start|center_vertical"
-            android:background="@drawable/button_premium" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="28dp"
-            android:text="More"
-            android:textColor="@color/premium_text_muted"
-            android:textStyle="bold" />
-
-        <Button
-            android:id="@+id/blockAppsButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:text="Block Apps (Timer)"
-            android:textColor="@color/premium_gold_light"
-            android:textAllCaps="false"
-            android:drawableStart="@drawable/ic_social"
-            android:drawablePadding="14dp"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:gravity="start|center_vertical"
-            android:background="@drawable/button_premium" />
-
-        <Button
-            android:id="@+id/appLockButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:text="App Lock"
-            android:textColor="@color/premium_gold_light"
-            android:textAllCaps="false"
-            android:drawableStart="@drawable/ic_applock"
-            android:drawablePadding="14dp"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:gravity="start|center_vertical"
-            android:background="@drawable/button_premium" />
-
-        <Button
-            android:id="@+id/customBlockButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:text="Custom Block"
-            android:textColor="@color/premium_gold_light"
-            android:textAllCaps="false"
-            android:drawableStart="@drawable/ic_customblock"
-            android:drawablePadding="14dp"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:gravity="start|center_vertical"
-            android:background="@drawable/button_premium" />
-
-        <Button
-            android:id="@+id/appOpenLockButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:text="App Open Lock"
-            android:textColor="@color/premium_gold_light"
-            android:textAllCaps="false"
-            android:drawableStart="@drawable/ic_lock"
-            android:drawablePadding="14dp"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:gravity="start|center_vertical"
-            android:background="@drawable/button_premium" />
-
-        <Button
-            android:id="@+id/helpButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:text="Help"
-            android:textColor="@color/premium_gold_light"
-            android:textAllCaps="false"
-            android:drawableStart="@drawable/ic_help"
-            android:drawablePadding="14dp"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:gravity="start|center_vertical"
-            android:background="@drawable/button_premium" />
-
-        <Button
-            android:id="@+id/contactDeveloperButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:text="Contact Developer"
-            android:textColor="@color/premium_gold_light"
-            android:textAllCaps="false"
-            android:drawableStart="@drawable/ic_contact"
-            android:drawablePadding="14dp"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:gravity="start|center_vertical"
-            android:background="@drawable/button_premium" />
-
-        <Button
-            android:id="@+id/privacyPolicyButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:text="Privacy Policy"
-            android:textColor="@color/premium_gold_light"
-            android:textAllCaps="false"
-            android:drawableStart="@drawable/ic_privacy"
-            android:drawablePadding="14dp"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:gravity="start|center_vertical"
-            android:background="@drawable/button_premium" />
-
-        <Button
-            android:id="@+id/unlockScreenButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="32dp"
-            android:text="I know the PIN — turn protection off"
-            android:textColor="@color/premium_gold_light"
-            android:textAllCaps="false"
-            android:drawableStart="@drawable/ic_key"
-            android:drawablePadding="14dp"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:gravity="start|center_vertical"
-            android:background="@drawable/button_premium" />
-
+        <Button android:id="@+id/unlockScreenButton" android:layout_width="match_parent" android:layout_height="60dp"
+        android:layout_marginTop="10dp" android:text="Turn protection off" android:textColor="@color/premium_text"
+        android:textAllCaps="false" android:textSize="15sp" android:drawableStart="@drawable/ic_key"
+        android:drawablePadding="14dp" android:paddingStart="18dp" android:gravity="start|center_vertical"
+        android:background="@drawable/button_premium" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="22dp" android:text="Core Steps" android:textStyle="bold"
+            android:textColor="@color/premium_text" android:textSize="16sp" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:layout_marginTop="6dp">
+            <Button android:id="@+id/accessibilityButton" android:layout_width="0dp" android:layout_height="92dp" android:layout_weight="1"
+        android:layout_margin="6dp" android:text="Accessibility" android:textColor="@color/premium_text"
+        android:textAllCaps="false" android:textSize="14sp" android:drawableTop="@drawable/ic_accessibility"
+        android:drawablePadding="6dp" android:background="@drawable/button_premium" />
+            <Button android:id="@+id/overlayButton" android:layout_width="0dp" android:layout_height="92dp" android:layout_weight="1"
+        android:layout_margin="6dp" android:text="Display over other apps" android:textColor="@color/premium_text"
+        android:textAllCaps="false" android:textSize="14sp" android:drawableTop="@drawable/ic_overlay"
+        android:drawablePadding="6dp" android:background="@drawable/button_premium" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <Button android:id="@+id/adminButton" android:layout_width="0dp" android:layout_height="92dp" android:layout_weight="1"
+        android:layout_margin="6dp" android:text="Device admin" android:textColor="@color/premium_text"
+        android:textAllCaps="false" android:textSize="14sp" android:drawableTop="@drawable/ic_admin_shield"
+        android:drawablePadding="6dp" android:background="@drawable/button_premium" />
+            <Button android:id="@+id/imageScanButton" android:layout_width="0dp" android:layout_height="92dp" android:layout_weight="1"
+        android:layout_margin="6dp" android:text="Start scanning" android:textColor="@color/premium_text"
+        android:textAllCaps="false" android:textSize="14sp" android:drawableTop="@drawable/ic_scan"
+        android:drawablePadding="6dp" android:background="@drawable/button_premium" />
+        </LinearLayout>
+        <Button android:id="@+id/streakButton" android:layout_width="match_parent" android:layout_height="60dp"
+        android:layout_marginTop="10dp" android:text="IRON WILL  ›" android:textColor="@color/premium_text"
+        android:textAllCaps="false" android:textSize="15sp" android:drawableStart="@drawable/ic_streak"
+        android:drawablePadding="14dp" android:paddingStart="18dp" android:gravity="start|center_vertical"
+        android:background="@drawable/button_premium" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="22dp" android:text="More" android:textStyle="bold"
+            android:textColor="@color/premium_text" android:textSize="16sp" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:layout_marginTop="6dp">
+            <Button android:id="@+id/blockAppsButton" android:layout_width="0dp" android:layout_height="104dp" android:layout_weight="1"
+        android:layout_margin="6dp" android:text="Block Apps (Timer)" android:textColor="@color/premium_text"
+        android:textAllCaps="false" android:textSize="14sp" android:drawableTop="@drawable/ic_social"
+        android:drawablePadding="6dp" android:background="@drawable/button_premium" />
+            <Button android:id="@+id/appLockButton" android:layout_width="0dp" android:layout_height="104dp" android:layout_weight="1"
+        android:layout_margin="6dp" android:text="App Lock" android:textColor="@color/premium_text"
+        android:textAllCaps="false" android:textSize="14sp" android:drawableTop="@drawable/ic_applock"
+        android:drawablePadding="6dp" android:background="@drawable/button_premium" />
+            <Button android:id="@+id/customBlockButton" android:layout_width="0dp" android:layout_height="104dp" android:layout_weight="1"
+        android:layout_margin="6dp" android:text="Custom Block" android:textColor="@color/premium_text"
+        android:textAllCaps="false" android:textSize="14sp" android:drawableTop="@drawable/ic_customblock"
+        android:drawablePadding="6dp" android:background="@drawable/button_premium" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <Button android:id="@+id/appOpenLockButton" android:layout_width="0dp" android:layout_height="104dp" android:layout_weight="1"
+        android:layout_margin="6dp" android:text="App Open Lock" android:textColor="@color/premium_text"
+        android:textAllCaps="false" android:textSize="14sp" android:drawableTop="@drawable/ic_lock"
+        android:drawablePadding="6dp" android:background="@drawable/button_premium" />
+            <Space android:layout_width="0dp" android:layout_height="104dp" android:layout_weight="1" android:layout_margin="6dp" />
+            <Space android:layout_width="0dp" android:layout_height="104dp" android:layout_weight="1" android:layout_margin="6dp" />
+        </LinearLayout>
+        <Button android:id="@+id/helpButton" android:layout_width="match_parent" android:layout_height="60dp"
+        android:layout_marginTop="10dp" android:text="Help" android:textColor="@color/premium_text"
+        android:textAllCaps="false" android:textSize="15sp" android:drawableStart="@drawable/ic_help"
+        android:drawablePadding="14dp" android:paddingStart="18dp" android:gravity="start|center_vertical"
+        android:background="@drawable/button_premium" />
+        <Button android:id="@+id/contactDeveloperButton" android:layout_width="match_parent" android:layout_height="60dp"
+        android:layout_marginTop="10dp" android:text="Contact Developer" android:textColor="@color/premium_text"
+        android:textAllCaps="false" android:textSize="15sp" android:drawableStart="@drawable/ic_contact"
+        android:drawablePadding="14dp" android:paddingStart="18dp" android:gravity="start|center_vertical"
+        android:background="@drawable/button_premium" />
+        <Button android:id="@+id/privacyPolicyButton" android:layout_width="match_parent" android:layout_height="60dp"
+        android:layout_marginTop="10dp" android:text="Privacy Policy" android:textColor="@color/premium_text"
+        android:textAllCaps="false" android:textSize="15sp" android:drawableStart="@drawable/ic_privacy"
+        android:drawablePadding="14dp" android:paddingStart="18dp" android:gravity="start|center_vertical"
+        android:background="@drawable/button_premium" />
     </LinearLayout>
     </ScrollView>
 </FrameLayout>

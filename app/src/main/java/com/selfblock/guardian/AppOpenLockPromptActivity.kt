@@ -52,6 +52,12 @@ class AppOpenLockPromptActivity : FragmentActivity() {
             showBiometricPrompt()
         } else {
             fingerprintButton.visibility = View.GONE
+            if (storedPinHash == null) {
+                // Fingerprint-only was set but biometrics are unavailable:
+                // do not lock the user out of their own app forever.
+                Toast.makeText(this, "Fingerprint unavailable — opening without it this time.", Toast.LENGTH_LONG).show()
+                succeed()
+            }
         }
     }
 

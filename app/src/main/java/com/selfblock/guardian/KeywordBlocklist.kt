@@ -32,11 +32,44 @@ object KeywordBlocklist {
         "নগ্ন ছবি", "নগ্ন ভিডিও", "লিক ভিডিও", "এমএমএস লিক"
     )
 
+    /** Normalize for matching: lowercase, strip zero-width chars, fold common leetspeak. */
+    fun normalize(raw: String): String {
+        var t = raw.lowercase()
+        t = t.replace("\u200b", "").replace("\u200c", "").replace("\u200d", "")
+            .replace("\ufeff", "")
+        // leetspeak folds only inside words containing letters
+        t = t.replace("p0rn", "porn").replace("s3x", "sex").replace("xxx", "xxx")
+            .replace("nudez", "nudes").replace("h3ntai", "hentai")
+        return t
+    }
+
+    // Strong terms: substring match is safe (they rarely occur inside innocent words).
+    private val STRONG: List<String> by lazy {
+        (DOMAINS + KEYWORDS.filter { it.contains(' ') || it.length >= 6 || it.any { c -> c.code > 127 } } +
+            listOf("pornhub", "xvideos", "xnxx", "xhamster", "onlyfans", "brazzers",
+                "chaturbate", "stripchat", "hentai", "blowjob", "handjob", "camgirl",
+                "pornography", "sexting", "fapello", "redtube", "youporn", "spankbang",
+                "livejasmin", "motherless", "rule34", "e-hentai", "blue film",
+                "adult film", "porn video", "porn site", "xxx")).map { normalize(it) }
+    }
+    // Short/ambiguous terms: require word boundaries to avoid false positives
+    // (e.g. "nude" in a makeup shade name still blocks, but "denuded" does not).
+    private val BOUNDARY: List<Regex> by lazy {
+        KEYWORDS.filter { !it.contains(' ') && it.length < 6 && it.all { c -> c.code <= 127 } }
+            .map { Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(normalize(it)) + "(?![\\p{L}\\p{N}])") }
+    }
+    // Separator-obfuscated strong words: p.o.r.n, p o r n, p-o-r-n, s e x
+    private val OBFUSCATED = listOf("porn", "sex", "nude", "xxx", "hentai").map { w ->
+        Regex(w.toCharArray().joinToString("[^\\p{L}\\p{N}]{1,2}") { Regex.escape(it.toString()) })
+    }
+
     fun textContainsBlockedTerm(raw: String?): Boolean {
         if (raw.isNullOrBlank()) return false
-        val text = raw.lowercase()
-        if (DOMAINS.any { text.contains(it) }) return true
-        if (KEYWORDS.any { text.contains(it.lowercase()) }) return true
+        val text = normalize(raw)
+        if (STRONG.any { text.contains(it) }) return true
+        if (BOUNDARY.any { it.containsMatchIn(text) }) return true
+        // Only run obfuscation check on reasonably short text (titles/URLs/searches)
+        if (text.length <= 400 && OBFUSCATED.any { it.containsMatchIn(text) }) return true
         return false
     }
 }

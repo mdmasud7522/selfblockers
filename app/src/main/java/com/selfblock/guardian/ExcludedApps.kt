@@ -31,20 +31,28 @@ object ExcludedApps {
         "metamask", "phantom", "tonkeeper", "solflare"
     )
 
+    private val excludedCache = mutableMapOf<String, Boolean>()
     private var cachedLauncherPackage: String? = null
     private var launcherCached = false
 
     fun isExcluded(context: Context, packageName: String): Boolean {
         if (EXACT_PACKAGES.contains(packageName)) return true
         if (isDefaultLauncher(context, packageName)) return true
-        return try {
+        excludedCache[packageName]?.let { return it }
+        val result = try {
             val pm = context.packageManager
             val appInfo = pm.getApplicationInfo(packageName, 0)
             val label = pm.getApplicationLabel(appInfo).toString().lowercase()
-            NAME_KEYWORDS.any { label.contains(it) }
+            // Word-boundary match so e.g. "tap" does not exclude every app
+            // whose name merely contains those letters.
+            NAME_KEYWORDS.any { kw ->
+                Regex("(?<![a-z0-9])" + Regex.escape(kw) + "(?![a-z0-9])").containsMatchIn(label)
+            }
         } catch (_: Exception) {
             false
         }
+        excludedCache[packageName] = result
+        return result
     }
 
     /**
