@@ -1,63 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent">
-
-    <ImageView
-        android:layout_width="match_parent"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/bg_premium">
+    <LinearLayout android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="centerCrop"
-        android:src="@drawable/bg_premium"
-        android:contentDescription="@null" />
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:orientation="vertical"
-        android:gravity="center"
-        android:padding="32dp">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="🔒 Self Controller is locked"
-            android:textSize="20sp"
-            android:textStyle="bold"
-            android:textColor="@color/premium_gold_light"
-            android:gravity="center" />
-
-        <EditText
-            android:id="@+id/openLockPromptPinInput"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:inputType="numberPassword"
-            android:hint="Enter PIN"
-            android:gravity="center"
-            android:textColor="@color/premium_text"
-            android:textColorHint="@color/premium_text_muted"
-            android:background="@drawable/input_premium" />
-
-        <Button
-            android:id="@+id/openLockPromptUnlockButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="Unlock"
-            android:textAllCaps="false"
-            android:textColor="@color/premium_gold_light"
-            android:background="@drawable/button_premium" />
-
-        <Button
-            android:id="@+id/openLockPromptFingerprintButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="Use fingerprint"
-            android:textAllCaps="false"
-            android:textColor="@color/premium_gold_light"
-            android:background="@drawable/button_premium"
-            android:visibility="gone" />
-
+        android:orientation="vertical" android:padding="22dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:layout_marginTop="90dp" android:padding="24dp"
+            android:background="@drawable/card_bg" android:gravity="center_horizontal">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="🔒 Self Controller is locked" android:textSize="24sp" android:textStyle="bold"
+                android:textColor="@color/premium_text" android:gravity="center" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="6dp" android:text="Self Controller • App Open Lock"
+                android:textColor="@color/premium_text_muted" android:gravity="center" />
+            <EditText android:id="@+id/openLockPromptPinInput" android:layout_width="match_parent"
+                android:layout_height="56dp" android:layout_marginTop="22dp" android:inputType="numberPassword"
+                android:hint="Enter PIN" android:gravity="center" android:paddingStart="16dp" android:paddingEnd="16dp"
+                android:textColor="@color/premium_text" android:textColorHint="@color/premium_text_muted"
+                android:background="@drawable/input_premium" />
+            <Button android:id="@+id/openLockPromptUnlockButton" android:layout_width="match_parent"
+                android:layout_height="56dp" android:layout_marginTop="14dp" android:text="Unlock"
+                android:textAllCaps="false" android:textColor="@color/premium_text"
+                android:background="@drawable/button_premium" />
+            <Button android:id="@+id/openLockPromptFingerprintButton" android:layout_width="match_parent"
+                android:layout_height="56dp" android:layout_marginTop="14dp" android:text="Use fingerprint"
+                android:textAllCaps="false" android:textColor="@color/premium_text" android:visibility="gone"
+                android:background="@drawable/button_premium" />
+        </LinearLayout>
     </LinearLayout>
 </FrameLayout>
