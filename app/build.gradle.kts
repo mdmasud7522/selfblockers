@@ -24,12 +24,10 @@ android {
             java.util.Base64.getMimeDecoder().decode(fixedKeystoreB64.readText())
         )
     }
-    // so every build installs as an update over the previous one.
     signingConfigs {
-        create("fixed") {
-            val keystoreFile = file("debug.keystore")
-            if (keystoreFile.exists()) {
-                storeFile = keystoreFile
+        getByName("debug") {
+            if (fixedKeystore.exists()) {
+                storeFile = fixedKeystore
                 storeType = "PKCS12"
                 storePassword = "android"
                 keyAlias = "androiddebugkey"
@@ -39,16 +37,9 @@ android {
     }
 
     buildTypes {
-        debug {
-            if (file("debug.keystore").exists()) {
-                signingConfig = signingConfigs.getByName("fixed")
-            }
-        }
         release {
             isMinifyEnabled = false
-            if (file("debug.keystore").exists()) {
-                signingConfig = signingConfigs.getByName("fixed")
-            }
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
     androidResources {
