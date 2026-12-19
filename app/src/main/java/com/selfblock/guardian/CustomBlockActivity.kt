@@ -72,7 +72,7 @@ class CustomBlockActivity : Activity() {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val view = super.getView(position, convertView, parent) as TextView
                 view.setTextColor(resources.getColor(R.color.premium_text, theme))
-                view.setBackgroundColor(resources.getColor(R.color.premium_card, theme))
+                view.setBackgroundResource(R.drawable.row_card)
                 val pad = (12 * resources.displayMetrics.density).toInt()
                 view.setPadding(pad, pad, pad, pad)
                 return view
@@ -90,4 +90,6 @@ class CustomBlockActivity : Activity() {
                 .show()
         }
     }
+
+    fun goBack(view: android.view.View) { finish() }
 }
