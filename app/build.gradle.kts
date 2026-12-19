@@ -11,13 +11,43 @@ android {
         applicationId = "com.selfblock.guardian"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 3
+        versionName = "1.2"
+    }
+
+    // Fixed personal signing key: decode app/debug.keystore.b64 on the fly
+    // so every CI build is signed with the same key and installs as an update.
+    val fixedKeystoreB64 = file("debug.keystore.b64")
+    val fixedKeystore = file("debug.keystore")
+    if (!fixedKeystore.exists() && fixedKeystoreB64.exists()) {
+        fixedKeystore.writeBytes(
+            java.util.Base64.getMimeDecoder().decode(fixedKeystoreB64.readText())
+        )
+    }
+    // so every build installs as an update over the previous one.
+    signingConfigs {
+        create("fixed") {
+            val keystoreFile = file("debug.keystore")
+            if (keystoreFile.exists()) {
+                storeFile = keystoreFile
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
     }
 
     buildTypes {
+        debug {
+            if (file("debug.keystore").exists()) {
+                signingConfig = signingConfigs.getByName("fixed")
+            }
+        }
         release {
             isMinifyEnabled = false
+            if (file("debug.keystore").exists()) {
+                signingConfig = signingConfigs.getByName("fixed")
+            }
         }
     }
     androidResources {
