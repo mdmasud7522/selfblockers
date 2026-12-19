@@ -184,4 +184,6 @@ class StreakActivity : Activity() {
             .setPositiveButton("OK", null)
             .show()
     }
+
+    fun goBack(view: android.view.View) { finish() }
 }
