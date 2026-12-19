@@ -24,21 +24,9 @@ android {
             java.util.Base64.getMimeDecoder().decode(fixedKeystoreB64.readText())
         )
     }
-    signingConfigs {
-        create("fixed") {
-            storeFile = fixedKeystore
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
-        }
-    }
     buildTypes {
-        debug {
-            signingConfig = signingConfigs.getByName("fixed")
-        }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("fixed")
         }
     }
     androidResources {
