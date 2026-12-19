@@ -1,11 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="premium_bg_top">#F7F8FA</color>
-    <color name="premium_bg_bottom">#E7EBF2</color>
-    <color name="premium_gold">#5B8DEF</color>
-    <color name="premium_gold_light">#2F5FD0</color>
-    <color name="premium_card">#CCFFFFFF</color>
-    <color name="premium_card_border">#E2E6ED</color>
-    <color name="premium_text">#1C1C1E</color>
-    <color name="premium_text_muted">#6E6E73</color>
+    <color name="premium_bg_top">#F4F6F9</color>
+    <color name="premium_bg_bottom">#E8ECF2</color>
+    <color name="premium_gold">#66788F</color>
+    <color name="premium_gold_light">#151A22</color>
+    <color name="premium_card">#FFFFFF</color>
+    <color name="premium_card_border">#E1E6EE</color>
+    <color name="premium_text">#151A22</color>
+    <color name="premium_text_muted">#5E6A7A</color>
+    <color name="accent_red">#F04452</color>
+    <color name="accent_green">#22B573</color>
+    <color name="accent_amber">#B7791F</color>
 </resources>
