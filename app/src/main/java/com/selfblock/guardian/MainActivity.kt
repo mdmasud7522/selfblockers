@@ -227,16 +227,24 @@ class MainActivity : Activity() {
     }
 
     private fun refreshStatusIndicators() {
-        applyStatus(accessibilityButton, "Accessibility", isAccessibilityServiceEnabled(), isLockedDown("accessibility"))
-        applyStatus(overlayButton, "Display over other apps", Settings.canDrawOverlays(this), isLockedDown("overlay"))
+        applyStatus(accessibilityButton, "Accessibility\nservice", isAccessibilityServiceEnabled(), isLockedDown("accessibility"))
+        applyStatus(overlayButton, "Display over\nother apps", Settings.canDrawOverlays(this), isLockedDown("overlay"))
         val dpm = getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager
         val adminOn = dpm.isAdminActive(ComponentName(this, MyDeviceAdminReceiver::class.java))
-        applyStatus(adminButton, "Device admin", adminOn, isLockedDown("admin"))
+        applyStatus(adminButton, "Device admin\nprotection", adminOn, isLockedDown("admin"))
     }
 
     private fun applyStatus(button: Button, label: String, enabled: Boolean, locked: Boolean) {
-        val mark = if (enabled) "✓" else "✗"
-        button.text = "$label  $mark"
+        val text = android.text.SpannableString("$label  ●")
+        val dotColor = resources.getColor(
+            if (enabled) R.color.accent_green else R.color.accent_red, theme
+        )
+        text.setSpan(
+            android.text.style.ForegroundColorSpan(dotColor),
+            text.length - 1, text.length,
+            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+        button.text = text
         button.isEnabled = !locked
         button.alpha = if (locked) 0.5f else 1f
     }
