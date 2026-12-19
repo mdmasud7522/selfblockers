@@ -1,112 +1,57 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent">
-
-    <ImageView
-        android:layout_width="match_parent"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/bg_premium">
+    <LinearLayout android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="centerCrop"
-        android:src="@drawable/bg_premium"
-        android:contentDescription="@null" />
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:orientation="vertical"
-        android:padding="16dp">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="App Lock"
-            android:textSize="20sp"
-            android:textStyle="bold"
-            android:textColor="@color/premium_gold_light" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="This has its own password, separate from the setup PIN."
-            android:textColor="@color/premium_text_muted" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:layout_marginTop="16dp"
+        android:orientation="vertical" android:padding="22dp">
+        <TextView android:layout_width="48dp" android:layout_height="48dp"
+            android:text="←" android:textSize="24sp" android:textColor="@color/premium_text"
+            android:gravity="start|center_vertical" android:clickable="true" android:focusable="true"
+            android:onClick="goBack" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="6dp" android:text="App Lock" android:textSize="28sp"
+            android:textStyle="bold" android:textColor="@color/premium_text" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="4dp" android:text="Self Controller • Security"
+            android:textColor="@color/premium_text_muted" android:textSize="14sp" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="14dp" android:text="This has its own password, separate from the setup PIN."
+            android:textColor="@color/premium_text" android:textSize="15sp" android:lineSpacingExtra="3dp" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:layout_marginTop="18dp" android:padding="18dp"
             android:background="@drawable/card_bg">
-
-            <EditText
-                android:id="@+id/lockPasswordInput"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:inputType="numberPassword"
-                android:hint="Choose an App Lock password"
-                android:textColor="@color/premium_text"
-                android:textColorHint="@color/premium_text_muted"
+            <EditText android:id="@+id/lockPasswordInput" android:layout_width="match_parent"
+                android:layout_height="56dp" android:inputType="numberPassword"
+                android:hint="Choose an App Lock password" android:paddingStart="16dp" android:paddingEnd="16dp"
+                android:textColor="@color/premium_text" android:textColorHint="@color/premium_text_muted"
                 android:background="@drawable/input_premium" />
-
-            <Button
-                android:id="@+id/setPasswordButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:text="Set App Lock password"
-                android:textColor="@color/premium_gold_light"
-                android:textAllCaps="false"
-                android:background="@drawable/button_premium" />
-
-            <TextView
-                android:id="@+id/passwordLockedText"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="🔒 App Lock password is set."
-                android:textColor="@color/premium_gold_light"
+            <Button android:id="@+id/setPasswordButton" android:layout_width="match_parent"
+                android:layout_height="56dp" android:layout_marginTop="12dp"
+                android:text="Set App Lock password" android:textColor="@color/premium_text"
+                android:textAllCaps="false" android:background="@drawable/button_premium" />
+            <TextView android:id="@+id/passwordLockedText" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:text="🔒 App Lock password is set."
+                android:textColor="@color/premium_text" android:textSize="16sp" android:visibility="gone" />
+            <Button android:id="@+id/changePasswordButton" android:layout_width="match_parent"
+                android:layout_height="52dp" android:layout_marginTop="12dp"
+                android:text="✎  Change password" android:textColor="@color/premium_text"
+                android:textAllCaps="false" android:background="@drawable/button_premium"
                 android:visibility="gone" />
-
-            <Button
-                android:id="@+id/changePasswordButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="Change password"
-                android:textColor="@color/premium_gold_light"
-                android:textAllCaps="false"
-                android:background="@drawable/button_premium"
-                android:visibility="gone" />
-
         </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/appsSection"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:orientation="vertical"
+        <LinearLayout android:id="@+id/appsSection" android:layout_width="match_parent"
+            android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical"
             android:visibility="gone">
-
-            <EditText
-                android:id="@+id/lockSearchInput"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:hint="Search apps to lock"
-                android:textColor="@color/premium_text"
-                android:textColorHint="@color/premium_text_muted"
-                android:background="@drawable/input_premium" />
-
-            <ListView
-                android:id="@+id/lockAppListView"
-                android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1"
-                android:layout_marginTop="8dp"
-                android:divider="@null"
-                android:dividerHeight="4dp" />
-
+            <EditText android:id="@+id/lockSearchInput" android:layout_width="match_parent" android:layout_height="56dp"
+            android:layout_marginTop="18dp" android:hint="Search apps to lock" android:inputType="text"
+            android:singleLine="true" android:drawableStart="@drawable/ic_search"
+            android:drawablePadding="10dp" android:paddingStart="18dp" android:paddingEnd="18dp"
+            android:textColor="@color/premium_text" android:textColorHint="@color/premium_text_muted"
+            android:background="@drawable/search_pill" />
+            <ListView android:id="@+id/lockAppListView" android:layout_width="match_parent" android:layout_height="0dp"
+            android:layout_weight="1" android:layout_marginTop="14dp"
+            android:divider="@android:color/transparent" android:dividerHeight="10dp"
+            android:clipToPadding="false" android:paddingBottom="8dp" />
         </LinearLayout>
-
     </LinearLayout>
 </FrameLayout>
