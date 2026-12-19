@@ -62,4 +62,6 @@ class HelpActivity : Activity() {
             "Reach the developer, or read the full privacy policy, from the buttons on the main " +
             "screen."
     }
+
+    fun goBack(view: android.view.View) { finish() }
 }
