@@ -1,62 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent">
-
-    <ImageView
-        android:layout_width="match_parent"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/bg_premium">
+    <LinearLayout android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="centerCrop"
-        android:src="@drawable/bg_premium"
-        android:contentDescription="@null" />
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:orientation="vertical"
-        android:padding="16dp">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Custom Block"
-            android:textSize="20sp"
-            android:textStyle="bold"
-            android:textColor="@color/premium_gold_light" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="Add a word or a website address you want blocked. Tap an item below to remove it."
-            android:textColor="@color/premium_text_muted" />
-
-        <EditText
-            android:id="@+id/customEntryInput"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:hint="Word or website address"
-            android:textColor="@color/premium_text"
-            android:textColorHint="@color/premium_text_muted"
-            android:background="@drawable/input_premium" />
-
-        <Button
-            android:id="@+id/addEntryButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="Add"
-            android:textAllCaps="false"
-            android:textColor="@color/premium_gold_light"
+        android:orientation="vertical" android:padding="22dp">
+        <TextView android:layout_width="48dp" android:layout_height="48dp"
+            android:text="←" android:textSize="24sp" android:textColor="@color/premium_text"
+            android:gravity="start|center_vertical" android:clickable="true" android:focusable="true"
+            android:onClick="goBack" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="6dp" android:text="Custom Block" android:textSize="28sp"
+            android:textStyle="bold" android:textColor="@color/premium_text" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="4dp" android:text="Self Controller • Blocklist"
+            android:textColor="@color/premium_text_muted" android:textSize="14sp" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="14dp" android:text="Add a word or a website address you want blocked. Tap an item below to remove it."
+            android:textColor="@color/premium_text" android:textSize="15sp" android:lineSpacingExtra="3dp" />
+        <EditText android:id="@+id/customEntryInput" android:layout_width="match_parent"
+            android:layout_height="56dp" android:layout_marginTop="18dp"
+            android:hint="Word or website address" android:singleLine="true"
+            android:paddingStart="18dp" android:paddingEnd="18dp"
+            android:textColor="@color/premium_text" android:textColorHint="@color/premium_text_muted"
+            android:background="@drawable/search_pill" />
+        <Button android:id="@+id/addEntryButton" android:layout_width="match_parent" android:layout_height="56dp"
+            android:layout_marginTop="12dp" android:text="Add" android:textColor="@color/premium_text"
+            android:textAllCaps="false" android:textSize="15sp"
+            android:paddingStart="18dp" android:paddingEnd="18dp" android:gravity="center"
             android:background="@drawable/button_premium" />
-
-        <ListView
-            android:id="@+id/customEntryList"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:layout_marginTop="16dp" />
-
+        <ListView android:id="@+id/customEntryList" android:layout_width="match_parent" android:layout_height="0dp"
+            android:layout_weight="1" android:layout_marginTop="14dp"
+            android:divider="@android:color/transparent" android:dividerHeight="10dp"
+            android:clipToPadding="false" android:paddingBottom="8dp" />
     </LinearLayout>
 </FrameLayout>
