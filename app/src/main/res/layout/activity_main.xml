@@ -52,22 +52,22 @@
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
             android:orientation="horizontal" android:layout_marginTop="6dp">
             <Button android:id="@+id/accessibilityButton" android:layout_width="0dp" android:layout_height="92dp" android:layout_weight="1"
-        android:layout_margin="6dp" android:text="Accessibility" android:textColor="@color/premium_text"
+        android:layout_margin="6dp" android:text="Accessibility\nservice" android:textColor="@color/premium_text"
         android:textAllCaps="false" android:textSize="14sp" android:drawableTop="@drawable/ic_accessibility"
         android:drawablePadding="6dp" android:background="@drawable/button_premium" />
             <Button android:id="@+id/overlayButton" android:layout_width="0dp" android:layout_height="92dp" android:layout_weight="1"
-        android:layout_margin="6dp" android:text="Display over other apps" android:textColor="@color/premium_text"
+        android:layout_margin="6dp" android:text="Display over\nother apps" android:textColor="@color/premium_text"
         android:textAllCaps="false" android:textSize="14sp" android:drawableTop="@drawable/ic_overlay"
         android:drawablePadding="6dp" android:background="@drawable/button_premium" />
         </LinearLayout>
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
             android:orientation="horizontal">
             <Button android:id="@+id/adminButton" android:layout_width="0dp" android:layout_height="92dp" android:layout_weight="1"
-        android:layout_margin="6dp" android:text="Device admin" android:textColor="@color/premium_text"
+        android:layout_margin="6dp" android:text="Device admin\nprotection" android:textColor="@color/premium_text"
         android:textAllCaps="false" android:textSize="14sp" android:drawableTop="@drawable/ic_admin_shield"
         android:drawablePadding="6dp" android:background="@drawable/button_premium" />
             <Button android:id="@+id/imageScanButton" android:layout_width="0dp" android:layout_height="92dp" android:layout_weight="1"
-        android:layout_margin="6dp" android:text="Start scanning" android:textColor="@color/premium_text"
+        android:layout_margin="6dp" android:text="Start\nscanning  ●" android:textColor="@color/premium_text"
         android:textAllCaps="false" android:textSize="14sp" android:drawableTop="@drawable/ic_scan"
         android:drawablePadding="6dp" android:background="@drawable/button_premium" />
         </LinearLayout>
