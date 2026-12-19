@@ -30,6 +30,7 @@ android {
             val keystoreFile = file("debug.keystore")
             if (keystoreFile.exists()) {
                 storeFile = keystoreFile
+                storeType = "PKCS12"
                 storePassword = "android"
                 keyAlias = "androiddebugkey"
                 keyPassword = "android"
