@@ -11,8 +11,9 @@ import android.view.accessibility.AccessibilityNodeInfo
 class BlockAccessibilityService : AccessibilityService() {
 
     companion object {
-        // Unlock session lives in UnlockGrace (60s after leaving foreground,
-        // cleared on screen off) so unlocking actually sticks.
+        // Unlock session lives in UnlockGrace: NO time limit (1.6).
+        // It ends on screen-off or when the app's task is removed
+        // from Recents (best-effort Recents watch below).
         fun markUnlocked(packageName: String) {
             UnlockGrace.markUnlocked(packageName)
             promptingForPackageStatic = ""
@@ -32,8 +33,8 @@ class BlockAccessibilityService : AccessibilityService() {
         private const val NOTIFY_COOLDOWN_MS = 60_000L
         private const val SCAN_INTERVAL_MS = 350L
         private const val OVERLAY_COOLDOWN_MS = 1_500L
-        private const val MAX_NODES = 700
-        private const val MAX_CHARS = 24_000
+        private const val MAX_NODES = 2500
+        private const val MAX_CHARS = 60_000
 
         // Shared with the App Lock picker (ExcludedApps) so picker and
         // enforcement can never disagree about Settings apps.
@@ -59,13 +60,30 @@ class BlockAccessibilityService : AccessibilityService() {
     private var lastOverlayAt = 0L
     private var lastAppInfoBlockAt = 0L
     private val handler = Handler(Looper.getMainLooper())
+    // Trailing keyword scan: typing produces a burst of events; the
+    // last one must always be scanned even if it fell inside the
+    // throttle window (old bug: final search text in Instagram etc.
+    // was dropped and never re-checked).
+    private var pendingScanPackage = ""
+    private val pendingScan = Runnable {
+        val pkg = pendingScanPackage
+        if (pkg.isNotEmpty() && pkg == lastForegroundPackage) {
+            fullKeywordScan(pkg, getSharedPreferences("guardian_prefs", MODE_PRIVATE))
+        }
+    }
+    // Recents task-removal watch (best-effort, see watchRecents).
+    private var recentsBaseline: Set<String> = emptySet()
+    private var recentsEnteredAt = 0L
+    private var inRecents = false
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         val receiver = object : android.content.BroadcastReceiver() {
             override fun onReceive(c: android.content.Context?, i: android.content.Intent?) {
-                // Screen off ends every App Lock unlock session.
+                // Screen off ends every unlock session (App Lock and
+                // App Open Lock), however brief the screen-off was.
                 UnlockGrace.clearAll()
+                AppOpenLock.onScreenOff()
                 promptingForPackage = ""
             }
         }
@@ -82,76 +100,61 @@ class BlockAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun isTransientPackage(pkg: String): Boolean {
-        // Keyboard, SystemUI, recents etc. must never end an unlock session
-        // or count as "leaving" the locked app.
-        val p = pkg.lowercase()
-        // NOTE: this app itself is deliberately NOT transient. Going into
-        // Self Controller is leaving the locked app, so its 60s unlock
-        // session must start expiring then (old bug: it never expired).
-        return p == "com.android.systemui" || p.contains("inputmethod") ||
-            p.contains("keyboard") || p.contains("gboard") || p.contains("swiftkey")
-    }
-
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
         val packageName = event.packageName?.toString() ?: ""
-        if (packageName.isEmpty() || isTransientPackage(packageName)) return
+        if (packageName.isEmpty()) return
         val prefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
         val now = System.currentTimeMillis()
 
+        // Keyboard events never change the foreground app or any session.
+        val lowerPkg = packageName.lowercase()
+        if (lowerPkg.contains("inputmethod") || lowerPkg.contains("keyboard") ||
+            lowerPkg.contains("gboard") || lowerPkg.contains("swiftkey")) return
+
+        // SystemUI / launcher: possibly the Recents screen. Watch it for
+        // task-removal (swipe-away) of unlocked apps; never scan it and
+        // never let it end a session by itself. Returning to an unlocked
+        // app from Recents/Home must NOT re-prompt (1.6 rule).
+        val launcherPkg = ExcludedApps.launcherPackage(this)
+        if (packageName == "com.android.systemui" || packageName == launcherPkg) {
+            watchRecents(event, packageName)
+            prefs.edit().putString("foreground_package", packageName).apply()
+            return
+        }
+        inRecents = false
+        recentsBaseline = emptySet()
+
         if (packageName != lastForegroundPackage) {
-            // Leaving an unlocked app starts its 60s grace clock (stamped
-            // once in onLeave); returning within that window does not
-            // re-prompt, returning after it does -- even if the time away
-            // was spent inside this app itself.
-            if (lastForegroundPackage.isNotEmpty()) UnlockGrace.onLeave(lastForegroundPackage)
             if (promptingForPackage.isNotEmpty() && promptingForPackage != packageName &&
                 !UnlockGrace.isUnlocked(promptingForPackage)) {
-                // user went elsewhere without unlocking: allow a fresh prompt later
                 promptingForPackage = ""
             }
             lastForegroundPackage = packageName
             lastScanTime = 0L
             prefs.edit().putString("foreground_package", packageName).apply()
-        } else {
-            UnlockGrace.touch(packageName)
         }
 
         if (packageName == this.packageName) return // never scan/prompt ourselves
 
-        // App info / uninstall guard. Only while protection is armed (setup
-        // PIN set); PinUnlockActivity removes the PIN before opening
-        // Settings, which disarms this guard for the legitimate flow.
+        // App info / uninstall guard (unchanged).
         if (packageName in SETTINGS_PACKAGES) {
             if (isProtectionArmed(prefs) && isSelfAppInfoScreen(event)) {
                 blockAppInfoScreen(now)
             }
-            return // never keyword-scan Settings; other screens untouched
+            return
         }
 
-        if (packageName == "com.android.systemui") return
-
-        // Timer block first, and for every app the picker offers
-        // (including banking/crypto): picker and enforcement must agree.
-        // No grace, no cooldown on a window switch: every open until
-        // expiry bounces home, from launcher or Recents alike.
+        // Timer block first, for EVERY app the picker offers, including
+        // banking/financial/crypto (1.6): scan-exclusion never exempts
+        // an app from Block Timer or App Lock.
         val blockedUntil = BlockTimerStore.getBlockedUntil(prefs, packageName)
         if (blockedUntil == Long.MAX_VALUE || blockedUntil > now) {
             triggerTimerBlock(packageName, blockedUntil, now); return
         }
 
-        if (ExcludedApps.isExcludedFromAppLock(this, packageName)) {
-            // Clean any stale saved lock for an excluded app so the picker
-            // state and enforcement agree even before the picker is opened.
-            val saved = prefs.getStringSet("applock_enabled_packages", emptySet()) ?: emptySet()
-            if (saved.contains(packageName)) {
-                prefs.edit().putStringSet(
-                    "applock_enabled_packages", saved - packageName).apply()
-            }
-            return
-        }
-
+        // App Lock, including banking/crypto apps. Only Settings and the
+        // launcher are un-lockable, and both returned above.
         val lockedApps = prefs.getStringSet("applock_enabled_packages", emptySet()) ?: emptySet()
         if (lockedApps.contains(packageName) && !UnlockGrace.isUnlocked(packageName)) {
             if (!promptShowing) {
@@ -165,37 +168,170 @@ class BlockAccessibilityService : AccessibilityService() {
             return
         }
         if (promptingForPackage == packageName) promptingForPackage = ""
-        // In the locked app and still within grace: active use again.
-        if (lockedApps.contains(packageName)) UnlockGrace.onForeground(packageName)
 
-        // Keyword scan. System apps are NOT skipped: browsers are usually
-        // system/updated-system apps, skipping them broke detection.
-        val isWindowSwitch = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-        val eventText = buildString {
-            event.text?.forEach { append(it).append(' ') }
-            event.contentDescription?.let { append(it) }
+        // SCANNING exclusion (banking/financial/crypto/notes/launcher):
+        // no keyword scan at all while such an app is foreground. This
+        // is checked AFTER timer+lock enforcement above, on purpose.
+        if (ExcludedApps.isScanExcluded(this, packageName)) return
+
+        // --- Keyword scan (Instagram/Facebook/YouTube/TikTok/browsers) ---
+        // 1) Immediate, unthrottled: the event's own text plus the source
+        //    node's text. TYPE_VIEW_TEXT_CHANGED carries the search-box
+        //    text here even when the full window tree is huge (Instagram
+        //    feed) or the search UI is a separate window -- the old code
+        //    relied on the throttled full-tree scan and missed these.
+        val immediate = StringBuilder()
+        event.text?.forEach { immediate.append(it).append(' ') }
+        event.contentDescription?.let { immediate.append(it).append(' ') }
+        val source = try { event.source } catch (_: Exception) { null }
+        if (source != null) {
+            try {
+                if (!source.isPassword) {
+                    source.text?.let { immediate.append(it).append(' ') }
+                    source.contentDescription?.let { immediate.append(it).append(' ') }
+                    source.hintText?.let { immediate.append(it).append(' ') }
+                }
+            } catch (_: Exception) {
+            } finally { source.recycle() }
         }
-        if (eventText.isNotBlank() &&
-            (KeywordBlocklist.textContainsBlockedTerm(eventText) ||
-                CustomBlocklist.containsBlocked(prefs, eventText))) {
+        if (immediate.isNotBlank() &&
+            (KeywordBlocklist.textContainsBlockedTerm(immediate.toString()) ||
+                CustomBlocklist.containsBlocked(prefs, immediate.toString()))) {
             triggerBlock(packageName, prefs, now); return
         }
-        if (!isWindowSwitch && now - lastScanTime < SCAN_INTERVAL_MS) return
-        lastScanTime = now
 
-        val root: AccessibilityNodeInfo = rootInActiveWindow ?: return
+        // 2) Full window scan, throttled -- but always with a trailing
+        //    scan scheduled, so the final state after a burst of typing /
+        //    suggestion updates is checked even if no more events come.
+        val isWindowSwitch = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        val isTextChange = event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED ||
+            event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED ||
+            event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED
+        if (isWindowSwitch || now - lastScanTime >= SCAN_INTERVAL_MS) {
+            lastScanTime = now
+            handler.removeCallbacks(pendingScan)
+            fullKeywordScan(packageName, prefs)
+        } else {
+            pendingScanPackage = packageName
+            handler.removeCallbacks(pendingScan)
+            handler.postDelayed(pendingScan, SCAN_INTERVAL_MS)
+        }
+    }
+
+    /**
+     * Full keyword scan across ALL interactive windows of the foreground
+     * app (search overlays/suggestion lists are often separate windows;
+     * rootInActiveWindow alone missed them, and its package often is the
+     * keyboard's, which made the old code return without scanning).
+     * Keyboard/SystemUI windows are skipped.
+     */
+    private fun fullKeywordScan(packageName: String, prefs: SharedPreferences) {
+        val now = System.currentTimeMillis()
+        val screenText = StringBuilder()
+        val counter = intArrayOf(0)
+        val roots = mutableListOf<AccessibilityNodeInfo>()
         try {
-            val rootPkg = root.packageName?.toString()
-            if (rootPkg != null && rootPkg != packageName) return
-            val screenText = StringBuilder()
-            collectText(root, screenText, intArrayOf(0))
-            val combined = "$packageName $screenText"
-            if (KeywordBlocklist.textContainsBlockedTerm(combined) ||
-                CustomBlocklist.containsBlocked(prefs, combined)) {
-                triggerBlock(packageName, prefs, now)
+            val wins = try { windows } catch (_: Exception) { null }
+            if (!wins.isNullOrEmpty()) {
+                for (w in wins) {
+                    val root = try { w.root } catch (_: Exception) { null } ?: continue
+                    val rp = root.packageName?.toString() ?: ""
+                    val lp = rp.lowercase()
+                    if (rp == "com.android.systemui" || lp.contains("inputmethod") ||
+                        lp.contains("keyboard") || lp.contains("gboard")) {
+                        root.recycle(); continue
+                    }
+                    roots.add(root)
+                }
             }
+            if (roots.isEmpty()) {
+                rootInActiveWindow?.let { roots.add(it) }
+            }
+            // Pass 1: editable / focused / search nodes first, so a search
+            // box is checked before a huge feed eats the node budget.
+            for (root in roots) collectPriorityText(root, screenText, counter)
+            // Pass 2: everything else (titles, captions, suggestions).
+            for (root in roots) collectText(root, screenText, counter)
         } catch (_: Exception) {
-        } finally { root.recycle() }
+        } finally {
+            for (r in roots) try { r.recycle() } catch (_: Exception) { }
+        }
+        if (screenText.isEmpty()) return
+        val combined = "$packageName $screenText"
+        if (KeywordBlocklist.textContainsBlockedTerm(combined) ||
+            CustomBlocklist.containsBlocked(prefs, combined)) {
+            triggerBlock(packageName, prefs, now)
+        }
+    }
+
+    /**
+     * Best-effort Recents task-removal detection for OTHER apps.
+     *
+     * Android gives a normal app no callback when another app's task is
+     * swiped away, and we add no invasive permission for it. What we
+     * can see via accessibility is the Recents screen itself: when it
+     * opens, note which unlocked apps have a card (their label is in
+     * the tree); if such a card then disappears while still in Recents
+     * (swipe-away / Clear all), re-lock that app so reopening prompts.
+     *
+     * Guards against false re-locks (scrolling Recents): only cards
+     * present at entry, only disappearance within 4s of entry, and the
+     * disappearance must still hold on a confirm scan 700ms later.
+     * If an OEM Recents UI hides labels, detection simply misses and
+     * the app stays unlocked until screen-off -- never an early lock.
+     * For Self Controller itself, LockSessionService.onTaskRemoved is
+     * exact and does not depend on this heuristic.
+     */
+    private fun watchRecents(event: AccessibilityEvent, packageName: String) {
+        val unlocked = UnlockGrace.unlockedPackages()
+        if (unlocked.isEmpty()) { inRecents = false; return }
+        val className = event.className?.toString()?.lowercase() ?: ""
+        val recentsClass = className.contains("recent") ||
+            className.contains("overview")
+        // A window switch to a non-Recents SystemUI/launcher screen
+        // (Home, notification shade) means we LEFT Recents: end the
+        // watch without re-locking anything.
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            !recentsClass) {
+            inRecents = false
+            recentsBaseline = emptySet()
+            return
+        }
+        if (!recentsClass && !inRecents) return
+
+        val labels = unlocked.associateWith { appLabel(it).lowercase() }
+        val present = recentsPresentPackages(labels)
+        val now = System.currentTimeMillis()
+        if (!inRecents) {
+            inRecents = true
+            recentsEnteredAt = now
+            recentsBaseline = present
+            return
+        }
+        if (now - recentsEnteredAt > 4_000L) return
+        val vanished = recentsBaseline - present
+        for (pkg in vanished) {
+            handler.postDelayed({
+                if (inRecents) {
+                    val still = recentsPresentPackages(labels)
+                    if (pkg !in still) {
+                        UnlockGrace.relock(pkg)
+                        recentsBaseline = recentsBaseline - pkg
+                    }
+                }
+            }, 700L)
+        }
+    }
+
+    private fun recentsPresentPackages(labels: Map<String, String>): Set<String> {
+        val sb = StringBuilder()
+        val root = try { rootInActiveWindow } catch (_: Exception) { null }
+        if (root != null) {
+            try { collectText(root, sb, intArrayOf(0)) } catch (_: Exception) {
+            } finally { root.recycle() }
+        }
+        val text = sb.toString().lowercase()
+        return labels.filterValues { it.isNotEmpty() && text.contains(it) }.keys
     }
 
     private fun isProtectionArmed(prefs: SharedPreferences): Boolean =
@@ -278,24 +414,88 @@ class BlockAccessibilityService : AccessibilityService() {
         handler.postDelayed({ performGlobalAction(GLOBAL_ACTION_BACK) }, 250L)
     }
 
+    /**
+     * Breadth-first text collection: shallow nodes (search bars, titles,
+     * suggestion rows) are reached before deep feed subtrees eat the
+     * node budget -- depth-first with a 700 cap missed Instagram search.
+     */
     private fun collectText(node: AccessibilityNodeInfo?, out: StringBuilder,
                             counter: IntArray, depth: Int = 0) {
-        if (node == null || depth > 40) return
-        if (counter[0]++ > MAX_NODES || out.length > MAX_CHARS) return
-        try {
-            if (!node.isPassword) {
-                node.text?.let { out.append(it).append(' ') }
-                node.contentDescription?.let { out.append(it).append(' ') }
-                node.hintText?.let { out.append(it).append(' ') }
-                node.viewIdResourceName?.substringAfter('/')?.let { out.append(it).append(' ') }
+        if (node == null) return
+        val queue = java.util.ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
+        // Children obtained from getChild are ours to recycle; the root
+        // passed in is recycled by the caller.
+        queue.addLast(node to depth)
+        var isRoot = true
+        while (queue.isNotEmpty()) {
+            val (n, d) = queue.removeFirst()
+            try {
+                if (counter[0]++ > MAX_NODES || out.length > MAX_CHARS) {
+                    if (!isRoot) n.recycle()
+                    // Drain/recycle the rest of the queue.
+                    while (queue.isNotEmpty()) queue.removeFirst().first.recycle()
+                    return
+                }
+                if (!n.isPassword) {
+                    n.text?.let { out.append(it).append(' ') }
+                    n.contentDescription?.let { out.append(it).append(' ') }
+                    n.hintText?.let { out.append(it).append(' ') }
+                }
+                if (d <= 60) {
+                    for (i in 0 until n.childCount) {
+                        val child = try { n.getChild(i) } catch (_: Exception) { null }
+                        if (child != null) queue.addLast(child to d + 1)
+                    }
+                }
+            } catch (_: Exception) {
+            } finally {
+                if (!isRoot) try { n.recycle() } catch (_: Exception) { }
+                isRoot = false
             }
-            for (i in 0 until node.childCount) {
-                val child = node.getChild(i) ?: continue
-                try { collectText(child, out, counter, depth + 1) }
-                finally { child.recycle() }
-                if (counter[0] > MAX_NODES || out.length > MAX_CHARS) return
+        }
+    }
+
+    /**
+     * Pass 1 of the keyword scan: text of editable, focused, and
+     * search-like nodes only (the search box and what was typed in it),
+     * wherever they sit in the tree.
+     */
+    private fun collectPriorityText(node: AccessibilityNodeInfo?, out: StringBuilder,
+                                    counter: IntArray) {
+        if (node == null) return
+        val queue = java.util.ArrayDeque<AccessibilityNodeInfo>()
+        queue.addLast(node)
+        var isRoot = true
+        var visited = 0
+        while (queue.isNotEmpty()) {
+            val n = queue.removeFirst()
+            try {
+                if (visited++ > MAX_NODES) {
+                    if (!isRoot) n.recycle()
+                    while (queue.isNotEmpty()) queue.removeFirst().recycle()
+                    return
+                }
+                val viewId = n.viewIdResourceName?.lowercase() ?: ""
+                val className = n.className?.toString()?.lowercase() ?: ""
+                val priority = n.isEditable || n.isFocused ||
+                    className.contains("edittext") || className.contains("search") ||
+                    viewId.contains("search") || viewId.contains("query") ||
+                    viewId.contains("input")
+                if (priority && !n.isPassword) {
+                    n.text?.let { out.append(it).append(' ') }
+                    n.contentDescription?.let { out.append(it).append(' ') }
+                    n.hintText?.let { out.append(it).append(' ') }
+                }
+                for (i in 0 until n.childCount) {
+                    val child = try { n.getChild(i) } catch (_: Exception) { null }
+                    if (child != null) queue.addLast(child)
+                }
+            } catch (_: Exception) {
+            } finally {
+                if (!isRoot) try { n.recycle() } catch (_: Exception) { }
+                isRoot = false
             }
-        } catch (_: Exception) { }
+        }
     }
 
     private fun appLabel(packageName: String): String = try {

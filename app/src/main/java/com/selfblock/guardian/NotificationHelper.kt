@@ -107,6 +107,14 @@ object NotificationHelper {
         )
     }
 
+    /** Scanning just started: its warning goes away immediately. */
+    fun cancelScanningWarning(context: Context) {
+        try {
+            NotificationManagerCompat.from(context).cancel(ID_SCANNING)
+        } catch (_: Exception) {
+        }
+    }
+
     private fun updateWarning(
         context: Context, id: Int, missing: Boolean,
         title: String, text: String, intent: Intent

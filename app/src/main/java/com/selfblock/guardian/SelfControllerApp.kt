@@ -10,6 +10,8 @@ class SelfControllerApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Watch for our task being swiped from Recents (re-lock rule).
+        LockSessionService.start(this)
         registerReceiver(object : android.content.BroadcastReceiver() {
             override fun onReceive(
                 c: android.content.Context?, i: android.content.Intent?
@@ -27,13 +29,10 @@ class SelfControllerApp : Application() {
                 startedActivityCount--
                 if (startedActivityCount <= 0) {
                     startedActivityCount = 0
-                    // Whole app went to background. Grace: only re-lock if
-                    // it stays away >60s (checked in AppOpenLock.isVerifiedNow),
-                    // so brief switches don't demand the PIN again instantly.
-                    // Stamp unconditionally: the old code only stamped
-                    // when verified, and a stale/zero stamp made
-                    // isVerifiedNow() return true forever after setup,
-                    // so the app opened freely with no prompt.
+                    // Whole app went to background. 1.6 rule: that alone
+                    // NEVER re-locks, however long. Re-lock only on
+                    // Recents swipe-away (LockSessionService) or
+                    // screen-off.
                     AppOpenLock.onBackgrounded()
                 }
             }

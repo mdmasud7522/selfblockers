@@ -45,12 +45,33 @@ object ExcludedApps {
     )
 
     /**
-     * Single source of truth for App Lock: picker and enforcement both
-     * use this, so an app that can be selected is an app that prompts.
-     * Excluded (banking/crypto/launcher/Settings) apps are not lockable.
+     * App Lock / Block Timer exclusion (1.6): ONLY Settings/package
+     * installer screens and the launcher cannot be locked -- the
+     * accessibility service must let Settings through for the App-info
+     * guard, and locking the home screen makes no sense.
+     *
+     * Banking/financial/crypto apps ARE lockable and timer-blockable
+     * now (user request). Their exclusion below applies to SCANNING
+     * only, never to locking/blocking.
      */
     fun isExcludedFromAppLock(context: Context, packageName: String): Boolean =
-        packageName in SETTINGS_PACKAGES || isExcluded(context, packageName)
+        packageName in SETTINGS_PACKAGES || isDefaultLauncher(context, packageName)
+
+    /**
+     * Scanning exclusion: while a banking/financial/crypto (or notes /
+     * launcher) app is in the foreground, NO keyword scan and NO image
+     * scan runs on it at all. This must never be used to skip App Lock
+     * or Block Timer enforcement.
+     */
+    fun isScanExcluded(context: Context, packageName: String): Boolean =
+        isExcluded(context, packageName)
+
+    /** The phone's default launcher package, if known (Recents watch). */
+    fun launcherPackage(context: Context): String? {
+        // Reuse the cached lookup.
+        isDefaultLauncher(context, "")
+        return cachedLauncherPackage
+    }
 
     private val excludedCache = mutableMapOf<String, Boolean>()
     private var cachedLauncherPackage: String? = null

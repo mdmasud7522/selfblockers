@@ -2,6 +2,19 @@ package com.selfblock.guardian
 
 import android.content.Context
 
+/**
+ * App Open Lock session (1.6 semantics, per user request):
+ *
+ * NO 60-second timer. Once verified, Self Controller stays unlocked
+ * while its task remains in Recents/background -- returning after any
+ * length of time does NOT re-prompt.
+ *
+ * Re-lock happens only when:
+ *  - the task is swiped away from Recents (LockSessionService
+ *    .onTaskRemoved -> [resetSession]; if the process dies with the
+ *    task, this in-memory flag is gone anyway), or
+ *  - the screen turns off ([onScreenOff]).
+ */
 object AppOpenLock {
     const val PREFS = "guardian_prefs"
     const val KEY_PIN_HASH = "applaunch_pin_hash"
@@ -10,18 +23,11 @@ object AppOpenLock {
     @Volatile
     var verifiedThisSession: Boolean = false
 
+    /** Kept for callers; background time no longer expires anything. */
     @Volatile
     var backgroundedAt: Long = 0L
 
-    /** True if still verified; re-locks only after >60s in background. */
-    fun isVerifiedNow(): Boolean {
-        if (!verifiedThisSession) return false
-        if (backgroundedAt != 0L && System.currentTimeMillis() - backgroundedAt > 60_000L) {
-            verifiedThisSession = false
-            return false
-        }
-        return true
-    }
+    fun isVerifiedNow(): Boolean = verifiedThisSession
 
     fun isConfigured(context: Context): Boolean {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -29,6 +35,7 @@ object AppOpenLock {
             prefs.getBoolean(KEY_FINGERPRINT_ENABLED, false)
     }
 
+    /** Task removed from Recents: next open prompts immediately. */
     fun resetSession() {
         verifiedThisSession = false
         backgroundedAt = 0L
@@ -40,14 +47,14 @@ object AppOpenLock {
         backgroundedAt = 0L
     }
 
-    fun onBackgrounded() {
-        if (backgroundedAt == 0L) {
-            backgroundedAt = System.currentTimeMillis()
-        }
-    }
+    /** Backgrounding alone never re-locks any more. Kept for callers. */
+    fun onBackgrounded() { /* no-op */ }
 
     fun markVerified() {
         verifiedThisSession = true
         backgroundedAt = 0L
+        // Make sure the task-removal watcher is running so a Recents
+        // swipe-away re-locks even though the accessibility service
+        // keeps this process (and this flag) alive.
     }
 }

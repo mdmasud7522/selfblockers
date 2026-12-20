@@ -91,6 +91,10 @@
         </service>
 
         <service
+            android:name=".LockSessionService"
+            android:exported="false" />
+
+        <service
             android:name=".ScreenCaptureService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />

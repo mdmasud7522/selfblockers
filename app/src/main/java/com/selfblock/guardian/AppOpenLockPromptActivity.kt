@@ -13,7 +13,16 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import java.security.MessageDigest
 
+/**
+ * App Open Lock prompt (1.6): PIN OR fingerprint -- EITHER ONE unlocks.
+ * No auto-shown biometric prompt covering the PIN field, no second
+ * prompt after a PIN unlock: PIN success cancels biometrics, and
+ * fingerprint success finishes without asking for the PIN.
+ */
 class AppOpenLockPromptActivity : FragmentActivity() {
+
+    private var biometricPrompt: BiometricPrompt? = null
+    private var succeeded = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -32,8 +41,10 @@ class AppOpenLockPromptActivity : FragmentActivity() {
             unlockButton.visibility = View.GONE
         } else {
             unlockButton.setOnClickListener {
+                if (succeeded) return@setOnClickListener
                 val entered = pinInput.text.toString()
                 if (hash(entered) == storedPinHash) {
+                    biometricPrompt?.cancelAuthentication()
                     succeed()
                 } else {
                     Toast.makeText(this, "Wrong PIN", Toast.LENGTH_SHORT).show()
@@ -49,7 +60,10 @@ class AppOpenLockPromptActivity : FragmentActivity() {
         if (canUseBiometric) {
             fingerprintButton.visibility = View.VISIBLE
             fingerprintButton.setOnClickListener { showBiometricPrompt() }
-            showBiometricPrompt()
+            // Fingerprint-only setup (no PIN): nothing else to show, so
+            // offer the fingerprint straight away. With a PIN set, the
+            // user picks either one -- no auto prompt over the PIN field.
+            if (storedPinHash == null) showBiometricPrompt()
         } else {
             fingerprintButton.visibility = View.GONE
             if (storedPinHash == null) {
@@ -61,38 +75,49 @@ class AppOpenLockPromptActivity : FragmentActivity() {
         }
     }
 
+    override fun onDestroy() {
+        biometricPrompt?.cancelAuthentication()
+        super.onDestroy()
+    }
+
     private fun showBiometricPrompt() {
-        val executor = ContextCompat.getMainExecutor(this)
-        val biometricPrompt = BiometricPrompt(
+        if (succeeded || isFinishing) return
+        val prompt = BiometricPrompt(
             this,
-            executor,
+            ContextCompat.getMainExecutor(this),
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                     succeed()
                 }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    // Cancelled / "Use PIN instead": stay on PIN field.
+                }
             }
         )
-        val promptInfo = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Unlock Self Controller")
-            .setSubtitle("Use your fingerprint")
-            .setNegativeButtonText("Use PIN instead")
-            .build()
-        biometricPrompt.authenticate(promptInfo)
+        biometricPrompt = prompt
+        prompt.authenticate(
+            BiometricPrompt.PromptInfo.Builder()
+                .setTitle("Unlock Self Controller")
+                .setSubtitle("Use your fingerprint, or cancel to type the PIN")
+                .setNegativeButtonText("Use PIN instead")
+                .build()
+        )
     }
 
     private fun succeed() {
+        if (succeeded) return
+        succeeded = true
+        biometricPrompt?.cancelAuthentication()
         AppOpenLock.markVerified()
+        LockSessionService.start(this)
         setResult(Activity.RESULT_OK)
         finish()
     }
 
     override fun onBackPressed() {
-        // Back = leave without unlocking. Go Home first, then finish, so
-        // the caller never becomes the foreground screen again. The caller
-        // (MainActivity) must also not re-launch this prompt from its
-        // onResume after a cancel -- see exitAfterLockCancel there, which
-        // is what actually broke the old Back -> prompt -> Back loop.
         if (isFinishing) return
+        biometricPrompt?.cancelAuthentication()
         setResult(Activity.RESULT_CANCELED)
         val homeIntent = Intent(Intent.ACTION_MAIN)
         homeIntent.addCategory(Intent.CATEGORY_HOME)

@@ -37,6 +37,17 @@ class MainActivity : Activity() {
     // stop onResume from running -- that ordering was the Back loop.
     private var exitAfterLockCancel = false
 
+    // Scanning state observer: dot turns green/red the moment the
+    // service state actually changes (1.6), not on a guessed delay.
+    private val scanStateListener: () -> Unit = {
+        runOnUiThread {
+            if (!isFinishing) {
+                refreshStatusIndicators()
+                NotificationHelper.checkPermissionWarnings(this)
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -191,8 +202,9 @@ class MainActivity : Activity() {
             } else {
                 startService(serviceIntent)
             }
-            Toast.makeText(this, "Image scanning started.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Starting image scanning...", Toast.LENGTH_SHORT).show()
             refreshStatusIndicators()
+            NotificationHelper.checkPermissionWarnings(this)
             val handler = android.os.Handler(android.os.Looper.getMainLooper())
             handler.postDelayed({ if (!isFinishing) refreshStatusIndicators() }, 900L)
             handler.postDelayed({ if (!isFinishing) refreshStatusIndicators() }, 2500L)
@@ -222,6 +234,8 @@ class MainActivity : Activity() {
             return
         }
 
+        LockSessionService.start(this)
+        ScreenCaptureService.addStateListener(scanStateListener)
         if (DeviceOwnerHelper.isDeviceOwner(this)) {
             DeviceOwnerHelper.lockDownUninstall(this)
         }
@@ -234,6 +248,11 @@ class MainActivity : Activity() {
         val handler = android.os.Handler(android.os.Looper.getMainLooper())
         handler.postDelayed({ if (!isFinishing) refreshStatusIndicators() }, 900L)
         handler.postDelayed({ if (!isFinishing) refreshStatusIndicators() }, 2500L)
+    }
+
+    override fun onPause() {
+        ScreenCaptureService.removeStateListener(scanStateListener)
+        super.onPause()
     }
 
     private fun isLockedDown(which: String): Boolean {
@@ -269,8 +288,11 @@ class MainActivity : Activity() {
         // if the system kills projection the dot goes red and tapping
         // restarts the consent flow.
         findViewById<TextView>(R.id.imageScanTitle).text = "Start"
-        findViewById<TextView>(R.id.imageScanSubtitle).text =
-            if (!scanEnabled) "scanning: off" else "scanning"
+        findViewById<TextView>(R.id.imageScanSubtitle).text = when {
+            scanOn -> "scanning: on"
+            !scanEnabled -> "scanning: off"
+            else -> "scanning"
+        }
         refreshMoreDots()
     }
 

@@ -32,6 +32,26 @@ class ScreenCaptureService : Service() {
         private const val CAPTURE_INTERVAL_MS = 2000L
         @Volatile var isRunning = false
             private set
+
+        // Tile/notification state observers (1.6): MainActivity
+        // registers while resumed so the dot turns green the moment
+        // the service truly starts, not on a guessed delay.
+        private val stateListeners = mutableSetOf<() -> Unit>()
+
+        fun addStateListener(listener: () -> Unit) {
+            synchronized(stateListeners) { stateListeners.add(listener) }
+        }
+
+        fun removeStateListener(listener: () -> Unit) {
+            synchronized(stateListeners) { stateListeners.remove(listener) }
+        }
+
+        private fun setRunning(value: Boolean) {
+            if (isRunning == value) return
+            isRunning = value
+            val copy = synchronized(stateListeners) { stateListeners.toList() }
+            for (l in copy) try { l() } catch (_: Exception) { }
+        }
     }
 
     private var mediaProjection: MediaProjection? = null
@@ -49,10 +69,19 @@ class ScreenCaptureService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // startForeground first: a foreground-service start must call it
         // promptly even when we are about to stop again (toggle is off).
-        startForeground(NOTIF_ID, buildNotification())
+        // Specify the mediaProjection type explicitly (required on
+        // Android 14 for this FGS type; omitting it can make the start
+        // fail silently from the user's point of view).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                NOTIF_ID, buildNotification(),
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        } else {
+            startForeground(NOTIF_ID, buildNotification())
+        }
         if (!getSharedPreferences("guardian_prefs", MODE_PRIVATE)
                 .getBoolean(KEY_IMAGE_SCAN_ENABLED, true)) {
-            isRunning = false
+            setRunning(false)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -65,27 +94,52 @@ class ScreenCaptureService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (mediaProjection != null) return START_STICKY // already capturing
+        if (mediaProjection != null) {
+            // Already capturing: state is ON, tell observers/warnings.
+            setRunning(true)
+            NotificationHelper.checkPermissionWarnings(this)
+            return START_STICKY
+        }
 
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, -1) ?: -1
         val resultData = intent?.getParcelableExtra<Intent>(EXTRA_RESULT_DATA)
         if (resultCode == -1 || resultData == null) {
-            isRunning = false
+            setRunning(false)
             stopSelf()
             return START_NOT_STICKY
         }
 
-        val projectionManager =
-            getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        mediaProjection = projectionManager.getMediaProjection(resultCode, resultData)
-        mediaProjection?.registerCallback(object : MediaProjection.Callback() {
-            override fun onStop() { stopSelf() }
-        }, handler)
-        startCapture()
-        // Only now is scanning really running: the tile dot reads this,
-        // and setting it earlier left the dot red/green out of sync
-        // with reality when startup failed part-way.
-        isRunning = true
+        try {
+            val projectionManager =
+                getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            val projection = projectionManager.getMediaProjection(resultCode, resultData)
+                ?: throw IllegalStateException("MediaProjection unavailable")
+            mediaProjection = projection
+            projection.registerCallback(object : MediaProjection.Callback() {
+                override fun onStop() { stopSelf() }
+            }, handler)
+            startCapture()
+            if (virtualDisplay == null) {
+                throw IllegalStateException("VirtualDisplay creation failed")
+            }
+        } catch (e: Exception) {
+            // Startup failed part-way: dot must stay red, warning stays,
+            // and the user is told instead of a silent no-start.
+            android.util.Log.w("ScreenCapture", "start failed: ${e.message}")
+            android.widget.Toast.makeText(
+                this, "Image scanning could not start. Tap Start scanning again.",
+                android.widget.Toast.LENGTH_LONG).show()
+            setRunning(false)
+            try { mediaProjection?.stop() } catch (_: Exception) { }
+            mediaProjection = null
+            NotificationHelper.checkPermissionWarnings(this)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        // Only now is scanning really running: notify the tile (green
+        // dot) and cancel the "scanning not running" warning at once.
+        setRunning(true)
+        NotificationHelper.cancelScanningWarning(this)
         NotificationHelper.checkPermissionWarnings(this)
         return START_STICKY
     }
@@ -127,7 +181,17 @@ class ScreenCaptureService : Service() {
         // the accessibility service); frames are classified locally only.
         val fg = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
             .getString("foreground_package", "") ?: ""
-        if (fg.isNotEmpty() && (fg == packageName || ExcludedApps.isExcluded(this, fg))) return
+        // NO scanning at all while banking/financial/crypto (or our own
+        // app / SystemUI / Settings) is foreground. Drain and discard
+        // the frame without classifying it, so a banking frame can
+        // never be scored after switching away; scanning resumes by
+        // itself on the next frame in a normal app.
+        if (fg == packageName || fg == "com.android.systemui" ||
+            fg in ExcludedApps.SETTINGS_PACKAGES ||
+            (fg.isNotEmpty() && ExcludedApps.isScanExcluded(this, fg))) {
+            try { imageReader?.acquireLatestImage()?.close() } catch (_: Exception) { }
+            return
+        }
         val image = imageReader?.acquireLatestImage() ?: return
         try {
             val bitmap = imageToBitmap(image)
@@ -171,7 +235,7 @@ class ScreenCaptureService : Service() {
     }
 
     override fun onDestroy() {
-        isRunning = false
+        setRunning(false)
         NotificationHelper.checkPermissionWarnings(this)
         super.onDestroy()
         handler.removeCallbacksAndMessages(null)

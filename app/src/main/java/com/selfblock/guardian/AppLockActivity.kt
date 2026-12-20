@@ -144,9 +144,9 @@ class AppLockActivity : Activity() {
         return infos.sortedBy { pm.getApplicationLabel(it).toString().lowercase() }
     }
 
-    // Drop already-saved locks for excluded apps (bKash/Nagad/Settings/
-    // launcher/...): enforcement never prompts for them, so keeping the
-    // selection would only look locked while doing nothing.
+    // Drop already-saved locks only for apps that truly cannot prompt
+    // (Settings/package installer/launcher). Banking/financial/crypto
+    // apps ARE lockable (1.6) -- their exclusion is scanning-only.
     private fun cleanExcludedSelections() {
         val locked = lockedPackages()
         val cleaned = locked.filterNot {
@@ -230,7 +230,7 @@ class AppLockActivity : Activity() {
                     toggleButton.text = "Protected"
                     toggleButton.isEnabled = false
                     toggleButton.alpha = 0.45f
-                    statusView.text = "Banking / system app — cannot be locked"
+                    statusView.text = "Settings / launcher — cannot be locked"
                     statusView.visibility = View.VISIBLE
                     return
                 }

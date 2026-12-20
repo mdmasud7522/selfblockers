@@ -12,6 +12,16 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import java.security.MessageDigest
 
+/**
+ * App Lock prompt (1.6): password OR fingerprint -- EITHER ONE unlocks.
+ *
+ * The biometric prompt is no longer auto-shown on open (that covered
+ * the password field and then re-appeared after a password unlock).
+ * Both options are on screen together: type the password, or tap the
+ * fingerprint button. Whichever succeeds first cancels the other
+ * (password success cancels any showing biometric prompt) and unlocks
+ * exactly once -- no double prompt.
+ */
 class AppLockPromptActivity : FragmentActivity() {
 
     companion object {
@@ -19,7 +29,8 @@ class AppLockPromptActivity : FragmentActivity() {
     }
 
     private var targetPackage = ""
-    private var biometricShown = false
+    private var biometricPrompt: BiometricPrompt? = null
+    private var unlocked = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -31,10 +42,13 @@ class AppLockPromptActivity : FragmentActivity() {
         val fingerprintButton = findViewById<Button>(R.id.lockFingerprintButton)
 
         unlockButton.setOnClickListener {
+            if (unlocked) return@setOnClickListener
             val entered = pinInput.text.toString()
             val storedHash = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
                 .getString("applock_pin_hash", null)
             if (storedHash != null && hash(entered) == storedHash) {
+                // Password alone is enough: cancel fingerprint, unlock.
+                biometricPrompt?.cancelAuthentication()
                 unlockAndOpen()
             } else {
                 Toast.makeText(this, "Wrong password", Toast.LENGTH_SHORT).show()
@@ -42,36 +56,36 @@ class AppLockPromptActivity : FragmentActivity() {
             }
         }
 
-        // Fingerprint first when available/enrolled; the App Lock
-        // password above always remains as fallback.
         val canUseBiometric = BiometricManager.from(this)
             .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
             BiometricManager.BIOMETRIC_SUCCESS
         if (canUseBiometric) {
             fingerprintButton.visibility = View.VISIBLE
             fingerprintButton.setOnClickListener { showBiometricPrompt() }
+        } else {
+            fingerprintButton.visibility = View.GONE
         }
     }
 
     override fun onResume() {
         super.onResume()
         BlockAccessibilityService.promptShowing = true
-        if (!biometricShown &&
-            findViewById<Button>(R.id.lockFingerprintButton).visibility == View.VISIBLE
-        ) {
-            biometricShown = true
-            showBiometricPrompt()
-        }
+        // Deliberately NO auto biometric prompt here: the user chooses
+        // password or fingerprint, and one success is enough.
     }
 
     override fun onPause() {
-        // Prompt no longer on screen: enforcement may launch it again on
-        // the next window event (fixes "works once, then stops").
         BlockAccessibilityService.promptShowing = false
         super.onPause()
     }
 
+    override fun onDestroy() {
+        biometricPrompt?.cancelAuthentication()
+        super.onDestroy()
+    }
+
     private fun showBiometricPrompt() {
+        if (unlocked || isFinishing) return
         val prompt = BiometricPrompt(
             this,
             ContextCompat.getMainExecutor(this),
@@ -79,10 +93,17 @@ class AppLockPromptActivity : FragmentActivity() {
                 override fun onAuthenticationSucceeded(
                     result: BiometricPrompt.AuthenticationResult
                 ) {
+                    // Fingerprint alone is enough: no password needed.
                     unlockAndOpen()
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    // Cancelled / "Use password": stay on the password
+                    // field, do not re-show the fingerprint prompt.
                 }
             }
         )
+        biometricPrompt = prompt
         prompt.authenticate(
             BiometricPrompt.PromptInfo.Builder()
                 .setTitle("Unlock app")
@@ -93,8 +114,11 @@ class AppLockPromptActivity : FragmentActivity() {
     }
 
     private fun unlockAndOpen() {
-        if (isFinishing) return
+        if (unlocked || isFinishing) return
+        unlocked = true
+        biometricPrompt?.cancelAuthentication()
         BlockAccessibilityService.markUnlocked(targetPackage)
+        LockSessionService.start(this)
         try {
             val launch = packageManager.getLaunchIntentForPackage(targetPackage)
             if (launch != null) {
@@ -108,6 +132,7 @@ class AppLockPromptActivity : FragmentActivity() {
     }
 
     override fun onBackPressed() {
+        biometricPrompt?.cancelAuthentication()
         val homeIntent = Intent(Intent.ACTION_MAIN)
         homeIntent.addCategory(Intent.CATEGORY_HOME)
         homeIntent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
