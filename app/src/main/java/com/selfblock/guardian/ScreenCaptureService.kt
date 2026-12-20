@@ -21,6 +21,10 @@ import androidx.core.app.NotificationCompat
 class ScreenCaptureService : Service() {
 
     companion object {
+        // Persisted on/off choice for image scanning (MainActivity tile).
+        // Default true = previous behaviour (tap Start scanning to begin);
+        // false stops/blocks capture until the user turns it back on.
+        const val KEY_IMAGE_SCAN_ENABLED = "image_scan_enabled"
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
         private const val NOTIF_CHANNEL = "guardian_capture"
@@ -43,9 +47,15 @@ class ScreenCaptureService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // startForeground first: a foreground-service start must call it
+        // promptly even when we are about to stop again (toggle is off).
         startForeground(NOTIF_ID, buildNotification())
-        isRunning = true
-
+        if (!getSharedPreferences("guardian_prefs", MODE_PRIVATE)
+                .getBoolean(KEY_IMAGE_SCAN_ENABLED, true)) {
+            isRunning = false
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (!classifier.isReady()) {
             // No nsfw_model.tflite in assets: degrade gracefully, do not
             // keep a foreground service (or capture prompt loop) running.
@@ -60,6 +70,7 @@ class ScreenCaptureService : Service() {
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, -1) ?: -1
         val resultData = intent?.getParcelableExtra<Intent>(EXTRA_RESULT_DATA)
         if (resultCode == -1 || resultData == null) {
+            isRunning = false
             stopSelf()
             return START_NOT_STICKY
         }
@@ -71,6 +82,11 @@ class ScreenCaptureService : Service() {
             override fun onStop() { stopSelf() }
         }, handler)
         startCapture()
+        // Only now is scanning really running: the tile dot reads this,
+        // and setting it earlier left the dot red/green out of sync
+        // with reality when startup failed part-way.
+        isRunning = true
+        NotificationHelper.checkPermissionWarnings(this)
         return START_STICKY
     }
 
@@ -101,6 +117,12 @@ class ScreenCaptureService : Service() {
     }
 
     private fun captureFrameAndClassify() {
+        // Honour the off switch even if stopService raced this frame.
+        if (!getSharedPreferences("guardian_prefs", MODE_PRIVATE)
+                .getBoolean(KEY_IMAGE_SCAN_ENABLED, true)) {
+            stopSelf()
+            return
+        }
         // Never scan banking/crypto/excluded apps (foreground tracked by
         // the accessibility service); frames are classified locally only.
         val fg = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
@@ -150,6 +172,7 @@ class ScreenCaptureService : Service() {
 
     override fun onDestroy() {
         isRunning = false
+        NotificationHelper.checkPermissionWarnings(this)
         super.onDestroy()
         handler.removeCallbacksAndMessages(null)
         virtualDisplay?.release()

@@ -42,6 +42,7 @@ class AppLockActivity : Activity() {
         val searchInput = findViewById<EditText>(R.id.lockSearchInput)
         listView = findViewById(R.id.lockAppListView)
 
+        cleanExcludedSelections()
         allApps = loadLaunchableApps()
         listView.adapter = LockAppAdapter(allApps)
 
@@ -143,6 +144,19 @@ class AppLockActivity : Activity() {
         return infos.sortedBy { pm.getApplicationLabel(it).toString().lowercase() }
     }
 
+    // Drop already-saved locks for excluded apps (bKash/Nagad/Settings/
+    // launcher/...): enforcement never prompts for them, so keeping the
+    // selection would only look locked while doing nothing.
+    private fun cleanExcludedSelections() {
+        val locked = lockedPackages()
+        val cleaned = locked.filterNot {
+            ExcludedApps.isExcludedFromAppLock(this, it)
+        }.toMutableSet()
+        if (cleaned.size != locked.size) {
+            prefs.edit().putStringSet("applock_enabled_packages", cleaned).apply()
+        }
+    }
+
     private fun lockedPackages(): MutableSet<String> {
         return HashSet(prefs.getStringSet("applock_enabled_packages", emptySet()) ?: emptySet())
     }
@@ -207,7 +221,19 @@ class AppLockActivity : Activity() {
 
             row.addView(topRow)
 
+            val lockExcluded = ExcludedApps.isExcludedFromAppLock(
+                this@AppLockActivity, info.packageName)
             fun refresh() {
+                if (lockExcluded) {
+                    // Visible but not selectable, with the reason on the row,
+                    // instead of a Lock button that would never prompt.
+                    toggleButton.text = "Protected"
+                    toggleButton.isEnabled = false
+                    toggleButton.alpha = 0.45f
+                    statusView.text = "Banking / system app — cannot be locked"
+                    statusView.visibility = View.VISIBLE
+                    return
+                }
                 val locked = lockedPackages().contains(info.packageName)
                 toggleButton.text = if (locked) "Unlock" else "Lock"
                 toggleButton.setCompoundDrawablesWithIntrinsicBounds(
@@ -218,6 +244,7 @@ class AppLockActivity : Activity() {
             refresh()
 
             toggleButton.setOnClickListener {
+                if (lockExcluded) return@setOnClickListener
                 val locked = lockedPackages()
                 if (locked.contains(info.packageName)) {
                     locked.remove(info.packageName)

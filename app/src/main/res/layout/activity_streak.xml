@@ -60,8 +60,9 @@
                     android:text="History" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/sc_text_primary"/>
             </LinearLayout>
         </LinearLayout>
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
-            android:layout_marginTop="14dp" android:padding="18dp" android:background="@drawable/card_bg">
+        <LinearLayout android:id="@+id/rankCard" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
+            android:layout_marginTop="14dp" android:padding="18dp" android:background="@drawable/card_bg"
+            android:clickable="true" android:focusable="true">
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
                 <FrameLayout android:layout_width="42dp" android:layout_height="42dp" android:background="@drawable/icon_chip">
                     <ImageView android:layout_width="26dp" android:layout_height="26dp" android:layout_gravity="center"

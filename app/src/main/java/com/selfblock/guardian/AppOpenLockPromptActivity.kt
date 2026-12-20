@@ -87,12 +87,18 @@ class AppOpenLockPromptActivity : FragmentActivity() {
     }
 
     override fun onBackPressed() {
+        // Back = leave without unlocking. Go Home first, then finish, so
+        // the caller never becomes the foreground screen again. The caller
+        // (MainActivity) must also not re-launch this prompt from its
+        // onResume after a cancel -- see exitAfterLockCancel there, which
+        // is what actually broke the old Back -> prompt -> Back loop.
+        if (isFinishing) return
         setResult(Activity.RESULT_CANCELED)
-        finish()
         val homeIntent = Intent(Intent.ACTION_MAIN)
         homeIntent.addCategory(Intent.CATEGORY_HOME)
-        homeIntent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        homeIntent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         startActivity(homeIntent)
+        finish()
     }
 
     private fun hash(input: String): String {

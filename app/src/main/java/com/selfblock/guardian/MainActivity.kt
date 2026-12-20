@@ -31,6 +31,11 @@ class MainActivity : Activity() {
     private lateinit var adminButton: android.view.View
 
     private var lockPromptShowing = false
+    // Set when the App Open Lock prompt is cancelled (Back): this activity
+    // is finishing to Home and onResume must NOT launch the prompt again.
+    // onActivityResult runs before onResume, and finish() there does not
+    // stop onResume from running -- that ordering was the Back loop.
+    private var exitAfterLockCancel = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -104,6 +109,20 @@ class MainActivity : Activity() {
         }
 
         findViewById<android.view.View>(R.id.imageScanButton).setOnClickListener {
+            val scanPrefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
+            if (ScreenCaptureService.isRunning) {
+                // Toggle OFF: persist first (the service also checks this
+                // flag), then stop capturing. Keyword blocking is separate
+                // and keeps working either way.
+                scanPrefs.edit().putBoolean(ScreenCaptureService.KEY_IMAGE_SCAN_ENABLED, false).apply()
+                stopService(Intent(this, ScreenCaptureService::class.java))
+                Toast.makeText(this, "Image scanning off. Keyword blocking still works.", Toast.LENGTH_SHORT).show()
+                refreshStatusIndicators()
+                return@setOnClickListener
+            }
+            // Toggle ON (or restart after reboot): remember the choice,
+            // then run the existing model check + capture-consent flow.
+            scanPrefs.edit().putBoolean(ScreenCaptureService.KEY_IMAGE_SCAN_ENABLED, true).apply()
             val hasModel = try {
                 assets.openFd("nsfw_model.tflite").close(); true
             } catch (_: Exception) { false }
@@ -175,9 +194,18 @@ class MainActivity : Activity() {
                 startService(serviceIntent)
             }
             Toast.makeText(this, "Image scanning started.", Toast.LENGTH_SHORT).show()
+            refreshStatusIndicators()
+            val handler = android.os.Handler(android.os.Looper.getMainLooper())
+            handler.postDelayed({ if (!isFinishing) refreshStatusIndicators() }, 900L)
+            handler.postDelayed({ if (!isFinishing) refreshStatusIndicators() }, 2500L)
+        } else if (requestCode == screenCaptureRequestCode) {
+            // Consent declined: scanning stays off, keyword blocking unaffected.
+            Toast.makeText(this, "Image scanning not started.", Toast.LENGTH_SHORT).show()
+            refreshStatusIndicators()
         } else if (requestCode == appOpenLockRequestCode) {
             lockPromptShowing = false
             if (resultCode != RESULT_OK) {
+                exitAfterLockCancel = true
                 finish()
             }
         }
@@ -185,6 +213,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (exitAfterLockCancel || isFinishing) return
 
         if (AppOpenLock.isConfigured(this) && !AppOpenLock.isVerifiedNow() && !lockPromptShowing) {
             lockPromptShowing = true
@@ -200,6 +229,13 @@ class MainActivity : Activity() {
         }
         updatePinLockState()
         refreshStatusIndicators()
+        NotificationHelper.checkPermissionWarnings(this)
+        // Scanning/admin/accessibility state can settle a moment after
+        // returning from Settings or starting the capture service;
+        // refresh again so the tile dot actually turns green.
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        handler.postDelayed({ if (!isFinishing) refreshStatusIndicators() }, 900L)
+        handler.postDelayed({ if (!isFinishing) refreshStatusIndicators() }, 2500L)
     }
 
     private fun isLockedDown(which: String): Boolean {
@@ -217,14 +253,8 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun isAccessibilityServiceEnabled(): Boolean {
-        val expected = ComponentName(this, BlockAccessibilityService::class.java).flattenToString()
-        val enabled = Settings.Secure.getString(
-            contentResolver,
-            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-        ) ?: ""
-        return enabled.split(":").any { it.equals(expected, ignoreCase = true) }
-    }
+    private fun isAccessibilityServiceEnabled(): Boolean =
+        NotificationHelper.isAccessibilityEnabled(this)
 
     private fun refreshStatusIndicators() {
         applyStatus(accessibilityButton, R.id.accessibilityToggleDot, isAccessibilityServiceEnabled(), isLockedDown("accessibility"))
@@ -232,7 +262,37 @@ class MainActivity : Activity() {
         val dpm = getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager
         val adminOn = dpm.isAdminActive(ComponentName(this, MyDeviceAdminReceiver::class.java))
         applyStatus(adminButton, R.id.adminToggleDot, adminOn, isLockedDown("admin"))
-        applyStatus(findViewById(R.id.imageScanButton), R.id.imageScanToggleDot, ScreenCaptureService.isRunning, false)
+        val scanEnabled = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
+            .getBoolean(ScreenCaptureService.KEY_IMAGE_SCAN_ENABLED, true)
+        val scanOn = scanEnabled && ScreenCaptureService.isRunning
+        applyStatus(findViewById(R.id.imageScanButton), R.id.imageScanToggleDot, scanOn, false)
+        findViewById<TextView>(R.id.imageScanTitle).text =
+            if (scanOn) "Stop" else "Start"
+        findViewById<TextView>(R.id.imageScanSubtitle).text =
+            if (!scanEnabled) "scanning: off" else "scanning"
+        refreshMoreDots()
+    }
+
+    /**
+     * Red dot on a More card only while that feature is actually active:
+     * Block Apps = a timer is running, App Lock = at least one app is
+     * locked, Custom Block = custom entries exist. Otherwise no dot.
+     */
+    private fun refreshMoreDots() {
+        val prefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        val timerActive = BlockTimerStore.getAllBlocked(prefs).values
+            .any { it == Long.MAX_VALUE || it > now }
+        val lockActive =
+            (prefs.getStringSet("applock_enabled_packages", emptySet())
+                ?: emptySet()).isNotEmpty()
+        val customActive = CustomBlocklist.allEntries(prefs).isNotEmpty()
+        findViewById<android.view.View>(R.id.blockAppsDot).visibility =
+            if (timerActive) android.view.View.VISIBLE else android.view.View.GONE
+        findViewById<android.view.View>(R.id.appLockDot).visibility =
+            if (lockActive) android.view.View.VISIBLE else android.view.View.GONE
+        findViewById<android.view.View>(R.id.customBlockDot).visibility =
+            if (customActive) android.view.View.VISIBLE else android.view.View.GONE
     }
 
     /** Pill toggle: green dot at top = ON, red dot at bottom = OFF (screenshot style). */

@@ -31,6 +31,19 @@ object AppOpenLock {
 
     fun resetSession() {
         verifiedThisSession = false
+        backgroundedAt = 0L
+    }
+
+    /** Screen off always re-locks, however brief. */
+    fun onScreenOff() {
+        verifiedThisSession = false
+        backgroundedAt = 0L
+    }
+
+    fun onBackgrounded() {
+        if (backgroundedAt == 0L) {
+            backgroundedAt = System.currentTimeMillis()
+        }
     }
 
     fun markVerified() {

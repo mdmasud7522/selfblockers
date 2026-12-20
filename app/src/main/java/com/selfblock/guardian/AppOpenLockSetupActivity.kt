@@ -29,15 +29,21 @@ class AppOpenLockSetupActivity : FragmentActivity() {
         val saveButton = findViewById<Button>(R.id.saveOpenLockButton)
         val lockedText = findViewById<TextView>(R.id.openLockAlreadySetText)
 
+        val currentPinInput = findViewById<EditText>(R.id.openLockCurrentPinInput)
         if (alreadySet) {
+            // Changeable, but only with the current PIN: show the form
+            // pre-filled (PIN + fingerprint on) instead of a dead end.
             infoText.visibility = View.GONE
-            pinCheckbox.visibility = View.GONE
-            fingerprintCheckbox.visibility = View.GONE
-            pinInput.visibility = View.GONE
-            confirmPinInput.visibility = View.GONE
-            saveButton.visibility = View.GONE
             lockedText.visibility = View.VISIBLE
-            return
+            currentPinInput.visibility = View.VISIBLE
+            pinCheckbox.isChecked = true
+            pinInput.visibility = View.VISIBLE
+            pinInput.hint = "New PIN"
+            confirmPinInput.visibility = View.VISIBLE
+            confirmPinInput.hint = "Confirm new PIN"
+            fingerprintCheckbox.isChecked =
+                prefs.getBoolean(AppOpenLock.KEY_FINGERPRINT_ENABLED, false)
+            saveButton.text = "Change App Open Lock"
         }
 
         val canUseBiometric = BiometricManager.from(this)
@@ -79,14 +85,24 @@ class AppOpenLockSetupActivity : FragmentActivity() {
                 pinHash = hash(pin)
             }
 
+            if (alreadySet) {
+                val currentHash = prefs.getString(AppOpenLock.KEY_PIN_HASH, null)
+                if (currentHash == null ||
+                    hash(currentPinInput.text.toString()) != currentHash) {
+                    Toast.makeText(this, "Current PIN is wrong.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+            }
+
             AlertDialog.Builder(this)
                 .setTitle("Set App Open Lock?")
-                .setMessage("Once set, this cannot be changed or reset from inside the app. Make sure you'll remember it.")
+                .setMessage("This locks Self Controller every time it opens. You can change it later with the current PIN.")
                 .setPositiveButton("Set it") { _, _ ->
                     val editor = prefs.edit()
                     if (pinHash != null) editor.putString(AppOpenLock.KEY_PIN_HASH, pinHash)
                     editor.putBoolean(AppOpenLock.KEY_FINGERPRINT_ENABLED, useFingerprint)
                     editor.apply()
+                    AppOpenLock.markVerified()
                     Toast.makeText(this, "App Open Lock is set.", Toast.LENGTH_LONG).show()
                     finish()
                 }

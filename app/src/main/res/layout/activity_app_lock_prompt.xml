@@ -23,6 +23,12 @@
                 android:layout_height="56dp" android:layout_marginTop="14dp" android:text="Unlock"
                 android:textAllCaps="false" android:textColor="@color/premium_text"
                 android:background="@drawable/button_premium" />
+            <Button android:id="@+id/lockFingerprintButton" android:layout_width="match_parent"
+                android:layout_height="56dp" android:layout_marginTop="10dp" android:text="Use fingerprint"
+                android:textAllCaps="false" android:textColor="@color/premium_text"
+                android:drawableStart="@drawable/ic_fingerprint" android:drawablePadding="8dp"
+                android:visibility="gone"
+                android:background="@drawable/button_premium" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

@@ -114,9 +114,9 @@
                 </FrameLayout>
                 <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
                     android:layout_marginStart="10dp" android:orientation="vertical">
-                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Start"
+                    <TextView android:id="@+id/imageScanTitle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Start"
                         android:textSize="14sp" android:textStyle="bold" android:textColor="@color/sc_text_primary"/>
-                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="scanning"
+                    <TextView android:id="@+id/imageScanSubtitle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="scanning"
                         android:textSize="12sp" android:textColor="@color/sc_text_muted"/>
                 </LinearLayout>
                 <FrameLayout android:layout_width="20dp" android:layout_height="38dp" android:background="@drawable/bg_pill_track">
@@ -139,47 +139,47 @@
             android:text="More" android:textSize="16sp" android:textStyle="bold" android:textColor="@color/sc_text_primary"/>
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="8dp">
             
-            <LinearLayout android:id="@+id/blockAppsButton" android:layout_width="0dp" android:layout_height="112dp" android:layout_weight="1"
+            <LinearLayout android:id="@+id/blockAppsButton" android:layout_width="0dp" android:layout_height="128dp" android:layout_weight="1"
                 android:layout_margin="0dp" android:orientation="vertical" android:gravity="center"
                 android:padding="10dp" android:background="@drawable/card_bg" android:clickable="true" android:focusable="true">
                 <FrameLayout android:layout_width="52dp" android:layout_height="52dp">
                     <FrameLayout android:layout_width="46dp" android:layout_height="46dp" android:layout_gravity="center" android:background="@drawable/icon_chip">
                         <ImageView android:layout_width="26dp" android:layout_height="26dp" android:layout_gravity="center"
                             android:src="@drawable/ic_timer" android:contentDescription="@null"/>
-                    </FrameLayout><View android:layout_width="9dp" android:layout_height="9dp" android:layout_gravity="top|end" android:layout_marginTop="2dp" android:layout_marginEnd="2dp" android:background="@drawable/dot_red"/>
+                    </FrameLayout><View android:id="@+id/blockAppsDot" android:layout_width="9dp" android:layout_height="9dp" android:layout_gravity="top|end" android:layout_marginTop="2dp" android:layout_marginEnd="2dp" android:background="@drawable/dot_red"/>
                 </FrameLayout>
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp"
-                    android:text="Block Apps\n(Timer)" android:gravity="center" android:textSize="13sp" android:textStyle="bold"
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
+                    android:maxLines="2" android:text="Block Apps\n(Timer)" android:gravity="center" android:textSize="13sp" android:textStyle="bold"
                     android:textColor="@color/sc_text_primary"/>
             </LinearLayout>
             <Space android:layout_width="10dp" android:layout_height="1dp"/>
             
-            <LinearLayout android:id="@+id/appLockButton" android:layout_width="0dp" android:layout_height="112dp" android:layout_weight="1"
+            <LinearLayout android:id="@+id/appLockButton" android:layout_width="0dp" android:layout_height="128dp" android:layout_weight="1"
                 android:layout_margin="0dp" android:orientation="vertical" android:gravity="center"
                 android:padding="10dp" android:background="@drawable/card_bg" android:clickable="true" android:focusable="true">
                 <FrameLayout android:layout_width="52dp" android:layout_height="52dp">
                     <FrameLayout android:layout_width="46dp" android:layout_height="46dp" android:layout_gravity="center" android:background="@drawable/icon_chip">
                         <ImageView android:layout_width="26dp" android:layout_height="26dp" android:layout_gravity="center"
                             android:src="@drawable/ic_applock" android:contentDescription="@null"/>
-                    </FrameLayout><View android:layout_width="9dp" android:layout_height="9dp" android:layout_gravity="top|end" android:layout_marginTop="2dp" android:layout_marginEnd="2dp" android:background="@drawable/dot_red"/>
+                    </FrameLayout><View android:id="@+id/appLockDot" android:layout_width="9dp" android:layout_height="9dp" android:layout_gravity="top|end" android:layout_marginTop="2dp" android:layout_marginEnd="2dp" android:background="@drawable/dot_red"/>
                 </FrameLayout>
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp"
-                    android:text="App Lock" android:gravity="center" android:textSize="13sp" android:textStyle="bold"
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
+                    android:maxLines="2" android:text="App Lock" android:gravity="center" android:textSize="13sp" android:textStyle="bold"
                     android:textColor="@color/sc_text_primary"/>
             </LinearLayout>
             <Space android:layout_width="10dp" android:layout_height="1dp"/>
             
-            <LinearLayout android:id="@+id/customBlockButton" android:layout_width="0dp" android:layout_height="112dp" android:layout_weight="1"
+            <LinearLayout android:id="@+id/customBlockButton" android:layout_width="0dp" android:layout_height="128dp" android:layout_weight="1"
                 android:layout_margin="0dp" android:orientation="vertical" android:gravity="center"
                 android:padding="10dp" android:background="@drawable/card_bg" android:clickable="true" android:focusable="true">
                 <FrameLayout android:layout_width="52dp" android:layout_height="52dp">
                     <FrameLayout android:layout_width="46dp" android:layout_height="46dp" android:layout_gravity="center" android:background="@drawable/icon_chip">
                         <ImageView android:layout_width="26dp" android:layout_height="26dp" android:layout_gravity="center"
                             android:src="@drawable/ic_customblock" android:contentDescription="@null"/>
-                    </FrameLayout>
+                    </FrameLayout><View android:id="@+id/customBlockDot" android:layout_width="9dp" android:layout_height="9dp" android:layout_gravity="top|end" android:layout_marginTop="2dp" android:layout_marginEnd="2dp" android:background="@drawable/dot_red" android:visibility="gone"/>
                 </FrameLayout>
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp"
-                    android:text="Custom Block" android:gravity="center" android:textSize="13sp" android:textStyle="bold"
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
+                    android:maxLines="2" android:text="Custom Block" android:gravity="center" android:textSize="13sp" android:textStyle="bold"
                     android:textColor="@color/sc_text_primary"/>
             </LinearLayout>
         </LinearLayout>

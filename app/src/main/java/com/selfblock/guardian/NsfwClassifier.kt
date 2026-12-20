@@ -44,8 +44,17 @@ class NsfwClassifier(context: Context) {
     /** Returns NSFW probability 0..1, or null if model unavailable. */
     fun classify(bitmap: Bitmap): Float? {
         val model = interpreter ?: return null
-        val scaled = Bitmap.createScaledBitmap(bitmap, 256, 256, true)
-        val cropped = Bitmap.createBitmap(scaled, 16, 16, INPUT_SIZE, INPUT_SIZE)
+        // Aspect-preserving: scale so the SHORTEST side is 256 (the
+        // open_nsfw preprocessing), then center-crop 224x224. The old
+        // createScaledBitmap(bitmap, 256, 256) squashed tall/wide screen
+        // frames into a square, distorting what the model sees.
+        val scale = 256f / minOf(bitmap.width, bitmap.height).coerceAtLeast(1)
+        val scaledWidth = (bitmap.width * scale).toInt().coerceAtLeast(INPUT_SIZE)
+        val scaledHeight = (bitmap.height * scale).toInt().coerceAtLeast(INPUT_SIZE)
+        val scaled = Bitmap.createScaledBitmap(bitmap, scaledWidth, scaledHeight, true)
+        val cropX = ((scaled.width - INPUT_SIZE) / 2).coerceAtLeast(0)
+        val cropY = ((scaled.height - INPUT_SIZE) / 2).coerceAtLeast(0)
+        val cropped = Bitmap.createBitmap(scaled, cropX, cropY, INPUT_SIZE, INPUT_SIZE)
         try {
             val input = bitmapToByteBuffer(cropped)
             val output = Array(1) { FloatArray(2) }

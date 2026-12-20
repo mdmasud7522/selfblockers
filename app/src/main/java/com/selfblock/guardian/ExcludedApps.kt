@@ -31,6 +31,27 @@ object ExcludedApps {
         "metamask", "phantom", "tonkeeper", "solflare"
     )
 
+    // Settings / package-installer screens are never App-Lock targets:
+    // BlockAccessibilityService returns early for them (App-info guard
+    // handles them separately), so offering them in the picker would
+    // create a lock that never prompts.
+    val SETTINGS_PACKAGES: Set<String> = setOf(
+        "com.android.settings", "com.samsung.android.settings",
+        "com.miui.securitycenter", "com.coloros.safecenter",
+        "com.oppo.safecenter", "com.vivo.permissionmanager",
+        "com.huawei.systemmanager", "com.oneplus.settings",
+        "com.google.android.packageinstaller", "com.android.packageinstaller",
+        "com.miui.packageinstaller", "com.samsung.android.packageinstaller"
+    )
+
+    /**
+     * Single source of truth for App Lock: picker and enforcement both
+     * use this, so an app that can be selected is an app that prompts.
+     * Excluded (banking/crypto/launcher/Settings) apps are not lockable.
+     */
+    fun isExcludedFromAppLock(context: Context, packageName: String): Boolean =
+        packageName in SETTINGS_PACKAGES || isExcluded(context, packageName)
+
     private val excludedCache = mutableMapOf<String, Boolean>()
     private var cachedLauncherPackage: String? = null
     private var launcherCached = false

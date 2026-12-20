@@ -11,6 +11,7 @@ class BlockOverlayActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_block_overlay)
+        BlockAccessibilityService.overlayShowing = true
 
         val home = Intent(Intent.ACTION_MAIN)
         home.addCategory(Intent.CATEGORY_HOME)
@@ -18,6 +19,11 @@ class BlockOverlayActivity : Activity() {
         startActivity(home)
 
         Handler(Looper.getMainLooper()).postDelayed({ finish() }, 1200)
+    }
+
+    override fun onDestroy() {
+        BlockAccessibilityService.overlayShowing = false
+        super.onDestroy()
     }
 
     override fun onBackPressed() {

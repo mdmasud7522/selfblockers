@@ -2,8 +2,13 @@ package com.selfblock.guardian
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 
@@ -11,35 +16,137 @@ object NotificationHelper {
 
     private const val CHANNEL_ID = "self_controller_block_channel"
     private const val CHANNEL_NAME = "Blocked content alerts"
-    private var notificationId = 2000
+    private const val PERM_CHANNEL_ID = "self_controller_permission_channel"
+    private const val PERM_CHANNEL_NAME = "Protection warnings"
 
-    fun showBlockedNotification(context: Context, appLabel: String) {
-        ensureChannel(context)
+    // One fixed ID per missing permission: re-checking updates the same
+    // notification instead of stacking new ones, and fixing the
+    // permission cancels it.
+    private const val ID_ACCESSIBILITY = 3001
+    private const val ID_OVERLAY = 3002
+    private const val ID_ADMIN = 3003
+    private const val ID_SCANNING = 3004
 
+    /** Stable per-app ID so repeat blocks replace, not duplicate. */
+    fun showBlockedNotification(context: Context, appLabel: String, packageName: String = appLabel) {
+        ensureChannel(context, CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_DEFAULT)
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setContentTitle("Blocked")
             .setContentText("\"$appLabel\" was blocked by Self Controller.")
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
-
+            .setOnlyAlertOnce(true)
         try {
-            NotificationManagerCompat.from(context).notify(notificationId++, builder.build())
+            NotificationManagerCompat.from(context)
+                .notify(2000 + (packageName.hashCode() and 0x3FF), builder.build())
         } catch (_: SecurityException) {
             // Notification permission not granted; fail silently.
         }
     }
 
-    private fun ensureChannel(context: Context) {
+    fun isAccessibilityEnabled(context: Context): Boolean {
+        val enabled = Settings.Secure.getString(
+            context.contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
+        val full = ComponentName(context, BlockAccessibilityService::class.java)
+        // OEMs store either the full flattened form
+        // (pkg/com.selfblock...Service) or the short form (pkg/.Service);
+        // comparing only one form reported "off" while it was on.
+        val forms = setOf(
+            full.flattenToString().lowercase(),
+            full.flattenToShortString().lowercase()
+        )
+        return enabled.split(":").any { it.trim().lowercase() in forms }
+    }
+
+    fun isAdminActive(context: Context): Boolean = try {
+        val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE)
+            as android.app.admin.DevicePolicyManager
+        dpm.isAdminActive(ComponentName(context, MyDeviceAdminReceiver::class.java))
+    } catch (_: Exception) { false }
+
+    /**
+     * Warn (once each, ongoing) about every protection permission that is
+     * off; cancel the warning as soon as it is fixed. Called on app
+     * open/resume, service connect, boot, and periodically by the
+     * accessibility service. Tapping opens the relevant settings.
+     */
+    fun checkPermissionWarnings(context: Context) {
+        val prefs = context.getSharedPreferences("guardian_prefs", Context.MODE_PRIVATE)
+        val armed = prefs.getString("pin_hash", null) != null
+
+        updateWarning(
+            context, ID_ACCESSIBILITY, missing = !isAccessibilityEnabled(context),
+            title = "Accessibility is off",
+            text = "Self Controller cannot block anything. Tap to turn Accessibility on.",
+            intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+        )
+        updateWarning(
+            context, ID_OVERLAY, missing = !Settings.canDrawOverlays(context),
+            title = "Display over other apps is off",
+            text = "Block screens cannot appear. Tap to allow display over other apps.",
+            intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:${context.packageName}"))
+        )
+        updateWarning(
+            context, ID_ADMIN, missing = armed && !isAdminActive(context),
+            title = "Device admin protection is off",
+            text = "The app can be uninstalled easily. Tap to open Self Controller.",
+            intent = Intent(context, MainActivity::class.java)
+        )
+        val scanWanted = prefs.getBoolean(
+            ScreenCaptureService.KEY_IMAGE_SCAN_ENABLED, true)
+        updateWarning(
+            context, ID_SCANNING,
+            missing = armed && scanWanted && !ScreenCaptureService.isRunning,
+            title = "Image scanning is not running",
+            text = "Keyword blocking still works. Tap to start image scanning.",
+            intent = Intent(context, MainActivity::class.java)
+        )
+    }
+
+    private fun updateWarning(
+        context: Context, id: Int, missing: Boolean,
+        title: String, text: String, intent: Intent
+    ) {
+        val manager = NotificationManagerCompat.from(context)
+        if (!missing) {
+            manager.cancel(id)
+            return
+        }
+        ensureChannel(
+            context, PERM_CHANNEL_ID, PERM_CHANNEL_NAME,
+            NotificationManager.IMPORTANCE_HIGH)
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val pending = PendingIntent.getActivity(
+            context, id, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val builder = NotificationCompat.Builder(context, PERM_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(pending)
+        try {
+            manager.notify(id, builder.build())
+        } catch (_: SecurityException) {
+        }
+    }
+
+    private fun ensureChannel(
+        context: Context, id: String, name: String, importance: Int
+    ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            if (manager.getNotificationChannel(CHANNEL_ID) == null) {
-                val channel = NotificationChannel(
-                    CHANNEL_ID,
-                    CHANNEL_NAME,
-                    NotificationManager.IMPORTANCE_DEFAULT
-                )
-                manager.createNotificationChannel(channel)
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE)
+                as NotificationManager
+            if (manager.getNotificationChannel(id) == null) {
+                manager.createNotificationChannel(
+                    NotificationChannel(id, name, importance))
             }
         }
     }

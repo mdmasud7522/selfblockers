@@ -18,27 +18,35 @@ class BlockAccessibilityService : AccessibilityService() {
             promptingForPackageStatic = ""
         }
         @Volatile var promptingForPackageStatic = ""
+        // True only while the App Lock prompt activity is actually on
+        // screen (set from its onResume/onPause). The old code relied on
+        // promptingForPackage alone: via Recents (SystemUI events are
+        // transient and skipped) that flag stayed set forever, so the
+        // locked app later opened freely with no prompt -- "works once
+        // or twice, then stops". Now a prompt that is not showing can
+        // always be launched again on the next window event.
+        @Volatile var promptShowing = false
+        @Volatile var overlayShowing = false
         private val lastNotifiedAt = mutableMapOf<String, Long>()
-        private const val NOTIFY_COOLDOWN_MS = 8_000L
+        private val lastTimerNotifiedUntil = mutableMapOf<String, Long>()
+        private const val NOTIFY_COOLDOWN_MS = 60_000L
         private const val SCAN_INTERVAL_MS = 350L
-        private const val OVERLAY_COOLDOWN_MS = 3_000L
+        private const val OVERLAY_COOLDOWN_MS = 1_500L
         private const val MAX_NODES = 700
         private const val MAX_CHARS = 24_000
 
-        private val SETTINGS_PACKAGES = setOf(
-            "com.android.settings", "com.samsung.android.settings",
-            "com.miui.securitycenter", "com.coloros.safecenter",
-            "com.oppo.safecenter", "com.vivo.permissionmanager",
-            "com.huawei.systemmanager", "com.oneplus.settings",
-            "com.google.android.packageinstaller", "com.android.packageinstaller",
-            "com.miui.packageinstaller", "com.samsung.android.packageinstaller"
-        )
+        // Shared with the App Lock picker (ExcludedApps) so picker and
+        // enforcement can never disagree about Settings apps.
+        private val SETTINGS_PACKAGES = ExcludedApps.SETTINGS_PACKAGES
 
-        private val APP_INFO_MARKERS = listOf(
+        // Screens that can remove/weaken protection: always blocked for
+        // this app while armed, whatever else the screen also says.
+        private val DESTRUCTIVE_MARKERS = listOf(
             "app info", "uninstall", "force stop", "deactivate",
-            "device admin", "storage & cache", "mobile data & wi-fi",
+            "storage & cache", "mobile data & wi-fi",
             "অ্যাপের তথ্য", "আনইনস্টল", "জোর করে বন্ধ"
         )
+        private val APP_INFO_MARKERS = DESTRUCTIVE_MARKERS + listOf("device admin")
 
     }
 
@@ -63,15 +71,26 @@ class BlockAccessibilityService : AccessibilityService() {
         }
         screenOffReceiver = receiver
         registerReceiver(receiver, android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF))
+        NotificationHelper.checkPermissionWarnings(this)
+        handler.postDelayed(permissionCheckLoop, 5 * 60_000L)
+    }
+
+    private val permissionCheckLoop = object : Runnable {
+        override fun run() {
+            NotificationHelper.checkPermissionWarnings(this@BlockAccessibilityService)
+            handler.postDelayed(this, 5 * 60_000L)
+        }
     }
 
     private fun isTransientPackage(pkg: String): Boolean {
         // Keyboard, SystemUI, recents etc. must never end an unlock session
         // or count as "leaving" the locked app.
         val p = pkg.lowercase()
+        // NOTE: this app itself is deliberately NOT transient. Going into
+        // Self Controller is leaving the locked app, so its 60s unlock
+        // session must start expiring then (old bug: it never expired).
         return p == "com.android.systemui" || p.contains("inputmethod") ||
-            p.contains("keyboard") || p.contains("gboard") || p.contains("swiftkey") ||
-            p == this.packageName
+            p.contains("keyboard") || p.contains("gboard") || p.contains("swiftkey")
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -82,9 +101,11 @@ class BlockAccessibilityService : AccessibilityService() {
         val now = System.currentTimeMillis()
 
         if (packageName != lastForegroundPackage) {
-            // Leaving an unlocked app only starts its 60s grace clock;
-            // returning within that window does not re-prompt.
-            if (lastForegroundPackage.isNotEmpty()) UnlockGrace.touch(lastForegroundPackage)
+            // Leaving an unlocked app starts its 60s grace clock (stamped
+            // once in onLeave); returning within that window does not
+            // re-prompt, returning after it does -- even if the time away
+            // was spent inside this app itself.
+            if (lastForegroundPackage.isNotEmpty()) UnlockGrace.onLeave(lastForegroundPackage)
             if (promptingForPackage.isNotEmpty() && promptingForPackage != packageName &&
                 !UnlockGrace.isUnlocked(promptingForPackage)) {
                 // user went elsewhere without unlocking: allow a fresh prompt later
@@ -97,6 +118,8 @@ class BlockAccessibilityService : AccessibilityService() {
             UnlockGrace.touch(packageName)
         }
 
+        if (packageName == this.packageName) return // never scan/prompt ourselves
+
         // App info / uninstall guard. Only while protection is armed (setup
         // PIN set); PinUnlockActivity removes the PIN before opening
         // Settings, which disarms this guard for the legitimate flow.
@@ -108,12 +131,32 @@ class BlockAccessibilityService : AccessibilityService() {
         }
 
         if (packageName == "com.android.systemui") return
-        if (ExcludedApps.isExcluded(this, packageName)) return
+
+        // Timer block first, and for every app the picker offers
+        // (including banking/crypto): picker and enforcement must agree.
+        // No grace, no cooldown on a window switch: every open until
+        // expiry bounces home, from launcher or Recents alike.
+        val blockedUntil = BlockTimerStore.getBlockedUntil(prefs, packageName)
+        if (blockedUntil == Long.MAX_VALUE || blockedUntil > now) {
+            triggerTimerBlock(packageName, blockedUntil, now); return
+        }
+
+        if (ExcludedApps.isExcludedFromAppLock(this, packageName)) {
+            // Clean any stale saved lock for an excluded app so the picker
+            // state and enforcement agree even before the picker is opened.
+            val saved = prefs.getStringSet("applock_enabled_packages", emptySet()) ?: emptySet()
+            if (saved.contains(packageName)) {
+                prefs.edit().putStringSet(
+                    "applock_enabled_packages", saved - packageName).apply()
+            }
+            return
+        }
 
         val lockedApps = prefs.getStringSet("applock_enabled_packages", emptySet()) ?: emptySet()
         if (lockedApps.contains(packageName) && !UnlockGrace.isUnlocked(packageName)) {
-            if (promptingForPackage != packageName) {
+            if (!promptShowing) {
                 promptingForPackage = packageName
+                promptShowing = true
                 val intent = Intent(this, AppLockPromptActivity::class.java)
                 intent.putExtra(AppLockPromptActivity.EXTRA_PACKAGE, packageName)
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -122,11 +165,8 @@ class BlockAccessibilityService : AccessibilityService() {
             return
         }
         if (promptingForPackage == packageName) promptingForPackage = ""
-
-        val blockedUntil = BlockTimerStore.getBlockedUntil(prefs, packageName)
-        if (blockedUntil == Long.MAX_VALUE || blockedUntil > now) {
-            triggerBlock(packageName, prefs, now); return
-        }
+        // In the locked app and still within grace: active use again.
+        if (lockedApps.contains(packageName)) UnlockGrace.onForeground(packageName)
 
         // Keyword scan. System apps are NOT skipped: browsers are usually
         // system/updated-system apps, skipping them broke detection.
@@ -171,10 +211,65 @@ class BlockAccessibilityService : AccessibilityService() {
             } finally { root.recycle() }
         }
         val text = sb.toString().lowercase()
-        if (text.contains(this.packageName)) return true
-        if (!text.contains("self controller")) return false
+        val className = event.className?.toString()?.lowercase() ?: ""
+        val mentionsSelf = text.contains(this.packageName) ||
+            text.contains("self controller")
+        if (!mentionsSelf) return false
+
+        // Legitimate setup must work even if the PIN was set first.
+        // Activation screens mention this app (and often its package
+        // name), which the old "package name on screen = block" rule
+        // caught, making Device Admin impossible to turn on. Allow the
+        // activation flow only while that protection is still OFF;
+        // once it is on, its deactivate/toggle screen is guarded again
+        // (the PIN route in PinUnlockActivity is the way out).
+        val appInfoClass = className.contains("installedappdetails") ||
+            className.contains("appinfo")
+        // Device Admin ACTIVATION (admin still off) is legitimate setup
+        // and must never be bounced -- its explanation text often
+        // contains words like "uninstall"/"deactivate", which the old
+        // destructive-marker rule caught, kicking the user straight out
+        // of the admin tile. Only the real App info screen is excluded.
+        val adminActivation = !isDeviceAdminActive() && !appInfoClass &&
+            (className.contains("deviceadmin") ||
+                (text.contains("device admin") &&
+                    (text.contains("activate") || text.contains("admin app"))))
+        if (adminActivation) return false
+        val destructive = DESTRUCTIVE_MARKERS.any { text.contains(it) } ||
+            appInfoClass
+        if (!destructive) {
+            val adminSetup = className.contains("deviceadmin") ||
+                text.contains("activate") || text.contains("device admin")
+            if (adminSetup && !isDeviceAdminActive()) return false
+            val accessibilitySetup = className.contains("accessibility") ||
+                text.contains("accessibility")
+            if (accessibilitySetup && !isAccessibilityServiceEnabled()) return false
+            // This service's own toggle screen while it is ON and armed:
+            // turning it off goes through the PIN route, not Settings.
+            // (The accessibility list screen does not say "use ...", so
+            // browsing Settings is not blocked.)
+            if (text.contains("use self controller") ||
+                text.contains("allow self controller")) return true
+        }
+        if (destructive) return true
         return APP_INFO_MARKERS.any { text.contains(it) }
     }
+
+    private fun isDeviceAdminActive(): Boolean = try {
+        val dpm = getSystemService(DEVICE_POLICY_SERVICE)
+            as android.app.admin.DevicePolicyManager
+        dpm.isAdminActive(
+            android.content.ComponentName(this, MyDeviceAdminReceiver::class.java))
+    } catch (_: Exception) { false }
+
+    private fun isAccessibilityServiceEnabled(): Boolean = try {
+        val expected = android.content.ComponentName(
+            this, BlockAccessibilityService::class.java).flattenToString()
+        val enabled = android.provider.Settings.Secure.getString(
+            contentResolver,
+            android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
+        enabled.split(":").any { it.equals(expected, ignoreCase = true) }
+    } catch (_: Exception) { false }
 
     private fun blockAppInfoScreen(now: Long) {
         if (now - lastAppInfoBlockAt < 600L) return
@@ -203,15 +298,36 @@ class BlockAccessibilityService : AccessibilityService() {
         } catch (_: Exception) { }
     }
 
+    private fun appLabel(packageName: String): String = try {
+        val pm = packageManager
+        pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
+    } catch (_: Exception) { packageName }
+
+    private fun showOverlay() {
+        if (overlayShowing) return
+        overlayShowing = true
+        val intent = Intent(this, BlockOverlayActivity::class.java)
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        startActivity(intent)
+    }
+
+    /** Timer block: bounce home every open; notify once per block period. */
+    private fun triggerTimerBlock(packageName: String, blockedUntil: Long, now: Long) {
+        performGlobalAction(GLOBAL_ACTION_HOME)
+        if (lastTimerNotifiedUntil[packageName] != blockedUntil) {
+            lastTimerNotifiedUntil[packageName] = blockedUntil
+            NotificationHelper.showBlockedNotification(
+                this, appLabel(packageName), packageName)
+        }
+        showOverlay()
+    }
+
     private fun triggerBlock(packageName: String, prefs: SharedPreferences, now: Long) {
         val lastNotified = lastNotifiedAt[packageName] ?: 0L
         if (now - lastNotified > NOTIFY_COOLDOWN_MS) {
             lastNotifiedAt[packageName] = now
-            val label = try {
-                val pm = packageManager
-                pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
-            } catch (_: Exception) { packageName }
-            NotificationHelper.showBlockedNotification(this, label)
+            NotificationHelper.showBlockedNotification(
+                this, appLabel(packageName), packageName)
             val strikeKey = "strike_$packageName"
             val strikes = prefs.getInt(strikeKey, 0) + 1
             if (strikes >= 3) {
@@ -221,11 +337,21 @@ class BlockAccessibilityService : AccessibilityService() {
                 prefs.edit().putInt(strikeKey, strikes).apply()
             }
         }
-        if (now - lastOverlayAt < OVERLAY_COOLDOWN_MS) return
+        if (now - lastOverlayAt < OVERLAY_COOLDOWN_MS && !overlayShowing) {
+            // Re-check shortly instead of dropping the block: a static
+            // screen may produce no further accessibility events.
+            handler.postDelayed({
+                if (lastForegroundPackage == packageName) {
+                    lastOverlayAt = System.currentTimeMillis()
+                    performGlobalAction(GLOBAL_ACTION_HOME)
+                    showOverlay()
+                }
+            }, OVERLAY_COOLDOWN_MS)
+            return
+        }
         lastOverlayAt = now
-        val intent = Intent(this, BlockOverlayActivity::class.java)
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        startActivity(intent)
+        performGlobalAction(GLOBAL_ACTION_HOME)
+        showOverlay()
     }
 
     override fun onInterrupt() {}

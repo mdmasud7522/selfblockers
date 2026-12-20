@@ -25,7 +25,12 @@ object KeywordBlocklist {
         "strip video", "strip cam", "erotic video", "erotic story",
         "incest story", "hot video leak", "leaked video", "mms leaked",
         "desi mms", "desi porn", "sex chat", "dirty chat", "sexting",
-        "অশ্লীল", "নগ্ন", "যৌন ভিডিও", "চটি", "চটি গল্প", "সেক্স ভিডিও",
+        // NOTE: bare "চটি" / "choti" is NOT listed: it is the everyday
+        // word for sandals, so it blocked sandal shopping searches.
+        // Only adult-context phrases below block; every other adult
+        // term is unchanged, so detection is not weakened elsewhere.
+        "অশ্লীল", "নগ্ন", "যৌন ভিডিও", "চটি গল্প", "চটি ভিডিও", "চটি ছবি",
+        "choti golpo", "choti story", "choti video", "সেক্স ভিডিও",
         "পর্ন", "পর্নো", "নীল ছবি", "ন্যাংটা", "যৌনতা", "যৌন মিলন",
         "চুদাচুদি", "চোদা", "ভোদা", "ল্যাওড়া", "মাগি", "খানকি",
         "সেক্স চ্যাট", "সেক্স গল্প", "যৌন গল্প", "এডাল্ট ভিডিও",

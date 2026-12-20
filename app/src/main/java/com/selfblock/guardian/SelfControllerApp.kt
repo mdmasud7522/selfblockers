@@ -10,6 +10,14 @@ class SelfControllerApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        registerReceiver(object : android.content.BroadcastReceiver() {
+            override fun onReceive(
+                c: android.content.Context?, i: android.content.Intent?
+            ) {
+                AppOpenLock.onScreenOff()
+                UnlockGrace.clearAll()
+            }
+        }, android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF))
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
                 startedActivityCount++
@@ -22,9 +30,11 @@ class SelfControllerApp : Application() {
                     // Whole app went to background. Grace: only re-lock if
                     // it stays away >60s (checked in AppOpenLock.isVerifiedNow),
                     // so brief switches don't demand the PIN again instantly.
-                    if (AppOpenLock.verifiedThisSession) {
-                        AppOpenLock.backgroundedAt = System.currentTimeMillis()
-                    }
+                    // Stamp unconditionally: the old code only stamped
+                    // when verified, and a stale/zero stamp made
+                    // isVerifiedNow() return true forever after setup,
+                    // so the app opened freely with no prompt.
+                    AppOpenLock.onBackgrounded()
                 }
             }
 
