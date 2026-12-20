@@ -111,12 +111,10 @@ class MainActivity : Activity() {
         findViewById<android.view.View>(R.id.imageScanButton).setOnClickListener {
             val scanPrefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
             if (ScreenCaptureService.isRunning) {
-                // Toggle OFF: persist first (the service also checks this
-                // flag), then stop capturing. Keyword blocking is separate
-                // and keeps working either way.
-                scanPrefs.edit().putBoolean(ScreenCaptureService.KEY_IMAGE_SCAN_ENABLED, false).apply()
-                stopService(Intent(this, ScreenCaptureService::class.java))
-                Toast.makeText(this, "Image scanning off. Keyword blocking still works.", Toast.LENGTH_SHORT).show()
+                // Once scanning is ON it cannot be turned off from here.
+                // The only way to stop it is 'Turn protection off' with
+                // the correct PIN (PinUnlockActivity stops the service).
+                Toast.makeText(this, "Scanning cannot be turned off. Use 'Turn protection off' with your PIN.", Toast.LENGTH_LONG).show()
                 refreshStatusIndicators()
                 return@setOnClickListener
             }
@@ -266,8 +264,11 @@ class MainActivity : Activity() {
             .getBoolean(ScreenCaptureService.KEY_IMAGE_SCAN_ENABLED, true)
         val scanOn = scanEnabled && ScreenCaptureService.isRunning
         applyStatus(findViewById(R.id.imageScanButton), R.id.imageScanToggleDot, scanOn, false)
-        findViewById<TextView>(R.id.imageScanTitle).text =
-            if (scanOn) "Stop" else "Start"
+        // Tile always reads "Start scanning" (screenshot); it never
+        // offers to stop. Green only while the service truly runs, so
+        // if the system kills projection the dot goes red and tapping
+        // restarts the consent flow.
+        findViewById<TextView>(R.id.imageScanTitle).text = "Start"
         findViewById<TextView>(R.id.imageScanSubtitle).text =
             if (!scanEnabled) "scanning: off" else "scanning"
         refreshMoreDots()

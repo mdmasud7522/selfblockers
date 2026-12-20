@@ -36,7 +36,11 @@ class PinUnlockActivity : Activity() {
                 if (dpm.isAdminActive(admin)) {
                     dpm.removeActiveAdmin(admin)
                 }
-                prefs.edit().remove("pin_hash").apply()
+                // Legitimate PIN flow is the only way to stop scanning.
+                prefs.edit().remove("pin_hash")
+                    .putBoolean(ScreenCaptureService.KEY_IMAGE_SCAN_ENABLED, false)
+                    .apply()
+                stopService(Intent(this, ScreenCaptureService::class.java))
                 startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
                 finish()
             } else {
