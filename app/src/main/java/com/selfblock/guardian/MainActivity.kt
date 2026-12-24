@@ -214,7 +214,7 @@ class MainActivity : Activity() {
                     startService(serviceIntent)
                 }
                 Toast.makeText(this, "Starting image scanning...", Toast.LENGTH_SHORT).show()
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 Toast.makeText(
                     this,
                     "Image scanning could not start: ${e.javaClass.simpleName}: ${e.message}",
@@ -266,6 +266,28 @@ class MainActivity : Activity() {
         val handler = android.os.Handler(android.os.Looper.getMainLooper())
         handler.postDelayed({ if (!isFinishing) refreshStatusIndicators() }, 900L)
         handler.postDelayed({ if (!isFinishing) refreshStatusIndicators() }, 2500L)
+        // If scanning failed to start, the service recorded why.
+        // Show it once here too, in case the service toast was
+        // suppressed or the process was killed before it showed.
+        handler.postDelayed({
+            if (!isFinishing && !ScreenCaptureService.isRunning) {
+                val prefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
+                val err = prefs.getString(ScreenCaptureService.KEY_SCAN_LAST_ERROR, null)
+                val at = prefs.getLong(ScreenCaptureService.KEY_SCAN_LAST_ERROR_AT, 0L)
+                if (!err.isNullOrEmpty() &&
+                    System.currentTimeMillis() - at in 0..120_000L) {
+                    Toast.makeText(
+                        this,
+                        "Image scanning could not start ($err). Tap Start scanning again.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    prefs.edit()
+                        .remove(ScreenCaptureService.KEY_SCAN_LAST_ERROR)
+                        .remove(ScreenCaptureService.KEY_SCAN_LAST_ERROR_AT)
+                        .apply()
+                }
+            }
+        }, 3000L)
     }
 
     override fun onPause() {

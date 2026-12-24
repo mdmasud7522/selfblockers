@@ -38,9 +38,9 @@ class NsfwClassifier(context: Context) {
             buffer.order(ByteOrder.nativeOrder())
             buffer.put(bytes)
             buffer.rewind()
-            interpreter = Interpreter(buffer)
+            interpreter = Interpreter(buffer, Interpreter.Options().setNumThreads(2))
             Log.i("NsfwClassifier", "NSFW model loaded (${bytes.size} bytes).")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             loadError = "${e.javaClass.simpleName}: ${e.message}"
             Log.w("NsfwClassifier", "Model load failed: $loadError")
             interpreter = null
@@ -68,7 +68,7 @@ class NsfwClassifier(context: Context) {
             val output = Array(1) { FloatArray(2) }
             model.run(input, output)
             return output[0][1].coerceIn(0f, 1f)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.w("NsfwClassifier", "classify failed: ${e.message}")
             return null
         } finally {
