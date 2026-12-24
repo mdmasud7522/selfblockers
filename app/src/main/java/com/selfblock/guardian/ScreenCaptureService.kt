@@ -86,11 +86,14 @@ class ScreenCaptureService : Service() {
             return START_NOT_STICKY
         }
         if (!classifier.isReady()) {
-            // No nsfw_model.tflite in assets: degrade gracefully, do not
-            // keep a foreground service (or capture prompt loop) running.
+            // Model failed to load: say why instead of silently
+            // stopping, so the failure is visible on the phone.
             android.widget.Toast.makeText(
-                this, "Image scanning model is not installed yet.",
+                this,
+                "Image scanning model could not load. ${classifier.loadError ?: ""}",
                 android.widget.Toast.LENGTH_LONG).show()
+            setRunning(false)
+            NotificationHelper.checkPermissionWarnings(this)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -127,7 +130,8 @@ class ScreenCaptureService : Service() {
             // and the user is told instead of a silent no-start.
             android.util.Log.w("ScreenCapture", "start failed: ${e.message}")
             android.widget.Toast.makeText(
-                this, "Image scanning could not start. Tap Start scanning again.",
+                this,
+                "Image scanning could not start (${e.javaClass.simpleName}: ${e.message}). Tap Start scanning again.",
                 android.widget.Toast.LENGTH_LONG).show()
             setRunning(false)
             try { mediaProjection?.stop() } catch (_: Exception) { }
@@ -141,6 +145,9 @@ class ScreenCaptureService : Service() {
         setRunning(true)
         NotificationHelper.cancelScanningWarning(this)
         NotificationHelper.checkPermissionWarnings(this)
+        android.widget.Toast.makeText(
+            this, "Image scanning is ON.", android.widget.Toast.LENGTH_SHORT
+        ).show()
         return START_STICKY
     }
 
@@ -165,8 +172,17 @@ class ScreenCaptureService : Service() {
 
     private val captureLoop = object : Runnable {
         override fun run() {
-            captureFrameAndClassify()
-            handler.postDelayed(this, CAPTURE_INTERVAL_MS)
+            // An uncaught exception here kills the whole app process
+            // (and scanning with it) on some OEM builds, so a bad
+            // frame must only skip that frame.
+            try {
+                captureFrameAndClassify()
+            } catch (e: Exception) {
+                android.util.Log.w("ScreenCapture", "frame skipped: ${e.message}")
+            }
+            if (isRunning || mediaProjection != null) {
+                handler.postDelayed(this, CAPTURE_INTERVAL_MS)
+            }
         }
     }
 
@@ -211,7 +227,7 @@ class ScreenCaptureService : Service() {
         val buffer = plane.buffer
         val pixelStride = plane.pixelStride
         val rowStride = plane.rowStride
-        val rowPadding = rowStride - pixelStride * image.width
+        val rowPadding = (rowStride - pixelStride * image.width).coerceAtLeast(0)
         val bitmap = Bitmap.createBitmap(
             image.width + rowPadding / pixelStride, image.height, Bitmap.Config.ARGB_8888
         )

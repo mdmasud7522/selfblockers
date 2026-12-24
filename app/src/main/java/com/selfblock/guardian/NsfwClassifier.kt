@@ -6,7 +6,6 @@ import android.util.Log
 import org.tensorflow.lite.Interpreter
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.nio.channels.FileChannel
 
 /**
  * Yahoo open_nsfw (ResNet-50 1by2) TFLite model, quantized variant
@@ -24,17 +23,26 @@ class NsfwClassifier(context: Context) {
 
     private var interpreter: Interpreter? = null
 
+    /** Why the model failed to load, for a user-visible toast. */
+    var loadError: String? = null
+        private set
+
     init {
         try {
-            val afd = context.assets.openFd(MODEL_FILE)
-            val inputStream = afd.createInputStream()
-            val buffer = inputStream.channel.map(
-                FileChannel.MapMode.READ_ONLY, afd.startOffset, afd.declaredLength
-            )
+            // Read through a plain stream into a direct buffer.
+            // assets.openFd() throws when the asset is stored
+            // compressed in the APK, which silently left the
+            // classifier unready and image scanning never started.
+            val bytes = context.assets.open(MODEL_FILE).use { it.readBytes() }
+            val buffer = ByteBuffer.allocateDirect(bytes.size)
+            buffer.order(ByteOrder.nativeOrder())
+            buffer.put(bytes)
+            buffer.rewind()
             interpreter = Interpreter(buffer)
-            Log.i("NsfwClassifier", "NSFW model loaded.")
+            Log.i("NsfwClassifier", "NSFW model loaded (${bytes.size} bytes).")
         } catch (e: Exception) {
-            Log.i("NsfwClassifier", "No model loaded (${e.message}); image scoring disabled.")
+            loadError = "${e.javaClass.simpleName}: ${e.message}"
+            Log.w("NsfwClassifier", "Model load failed: $loadError")
             interpreter = null
         }
     }

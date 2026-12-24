@@ -132,18 +132,28 @@ class MainActivity : Activity() {
             // Toggle ON (or restart after reboot): remember the choice,
             // then run the existing model check + capture-consent flow.
             scanPrefs.edit().putBoolean(ScreenCaptureService.KEY_IMAGE_SCAN_ENABLED, true).apply()
+            // Plain stream check: openFd() throws for compressed
+            // assets and wrongly reported the model as missing.
             val hasModel = try {
-                assets.openFd("nsfw_model.tflite").close(); true
+                assets.open("nsfw_model.tflite").use { it.read() >= 0 }
             } catch (_: Exception) { false }
             if (!hasModel) {
                 Toast.makeText(this, "Image scanning model is not installed yet. Keyword blocking still works.", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
-            val projectionManager =
-                getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            startActivityForResult(
-                projectionManager.createScreenCaptureIntent(), screenCaptureRequestCode
-            )
+            try {
+                val projectionManager =
+                    getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                startActivityForResult(
+                    projectionManager.createScreenCaptureIntent(), screenCaptureRequestCode
+                )
+            } catch (e: Exception) {
+                Toast.makeText(
+                    this,
+                    "Image scanning could not start: ${e.javaClass.simpleName}: ${e.message}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
         }
 
         findViewById<android.view.View>(R.id.streakButton).setOnClickListener {
@@ -197,12 +207,20 @@ class MainActivity : Activity() {
             val serviceIntent = Intent(this, ScreenCaptureService::class.java)
             serviceIntent.putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, resultCode)
             serviceIntent.putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                startForegroundService(serviceIntent)
-            } else {
-                startService(serviceIntent)
+            try {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    startForegroundService(serviceIntent)
+                } else {
+                    startService(serviceIntent)
+                }
+                Toast.makeText(this, "Starting image scanning...", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(
+                    this,
+                    "Image scanning could not start: ${e.javaClass.simpleName}: ${e.message}",
+                    Toast.LENGTH_LONG
+                ).show()
             }
-            Toast.makeText(this, "Starting image scanning...", Toast.LENGTH_SHORT).show()
             refreshStatusIndicators()
             NotificationHelper.checkPermissionWarnings(this)
             val handler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -282,7 +300,15 @@ class MainActivity : Activity() {
         val scanEnabled = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
             .getBoolean(ScreenCaptureService.KEY_IMAGE_SCAN_ENABLED, true)
         val scanOn = scanEnabled && ScreenCaptureService.isRunning
-        applyStatus(findViewById(R.id.imageScanButton), R.id.imageScanToggleDot, scanOn, false)
+        val scanTile = findViewById<android.view.View>(R.id.imageScanButton)
+        applyStatus(scanTile, R.id.imageScanToggleDot, scanOn, scanOn)
+        // Once ON the tile is disabled like the other locked core
+        // tiles: it cannot be tapped to stop scanning. Only the
+        // PIN 'Turn protection off' flow stops it, which also
+        // re-enables this tile. If the system kills projection,
+        // scanOn goes false and the tile is tappable again.
+        scanTile.isEnabled = !scanOn
+        scanTile.isClickable = !scanOn
         // Tile always reads "Start scanning" (screenshot); it never
         // offers to stop. Green only while the service truly runs, so
         // if the system kills projection the dot goes red and tapping
