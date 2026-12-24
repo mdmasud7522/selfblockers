@@ -47,7 +47,7 @@ class AppLockActivity : FragmentActivity() {
 
         cleanExcludedSelections()
         allApps = loadLaunchableApps()
-        listView.adapter = LockAppAdapter(allApps)
+        applyFilter("")
 
         searchInput.addTextChangedListener(object : TextWatcher {
             override fun afterTextChanged(s: Editable?) { applyFilter(s?.toString() ?: "") }
@@ -175,12 +175,22 @@ class AppLockActivity : FragmentActivity() {
         }
     }
 
+    private var currentQuery: String = ""
+
+    private fun sortedApps(apps: List<ApplicationInfo>): List<ApplicationInfo> {
+        val pm = packageManager
+        val locked = lockedPackages()
+        return apps.sortedWith(compareBy<ApplicationInfo> { if (locked.contains(it.packageName)) 0 else 1 }
+            .thenBy { pm.getApplicationLabel(it).toString().lowercase() })
+    }
+
     private fun applyFilter(query: String) {
+        currentQuery = query
         val pm = packageManager
         val filtered = if (query.isBlank()) allApps else allApps.filter {
             pm.getApplicationLabel(it).toString().contains(query, ignoreCase = true)
         }
-        listView.adapter = LockAppAdapter(filtered)
+        listView.adapter = LockAppAdapter(sortedApps(filtered))
     }
 
     private fun loadLaunchableApps(): List<ApplicationInfo> {
@@ -304,7 +314,10 @@ class AppLockActivity : FragmentActivity() {
                     locked.add(info.packageName)
                 }
                 prefs.edit().putStringSet("applock_enabled_packages", locked).apply()
-                refresh()
+                val nowLocked = locked.contains(info.packageName)
+                val pos = listView.firstVisiblePosition
+                applyFilter(currentQuery)
+                listView.setSelection(if (nowLocked) 0 else pos)
             }
 
             return row

@@ -37,7 +37,7 @@ class AppPickerActivity : Activity() {
         listView = findViewById(R.id.appListView)
 
         allApps = loadLaunchableApps()
-        listView.adapter = BlockAppAdapter(allApps)
+        applyFilter("")
 
         searchInput.addTextChangedListener(object : TextWatcher {
             override fun afterTextChanged(s: Editable?) { applyFilter(s?.toString() ?: "") }
@@ -46,12 +46,26 @@ class AppPickerActivity : Activity() {
         })
     }
 
+    private var currentQuery: String = ""
+
+    private fun isBlocked(pkg: String): Boolean {
+        val until = BlockTimerStore.getBlockedUntil(prefs, pkg)
+        return until == Long.MAX_VALUE || until > System.currentTimeMillis()
+    }
+
+    private fun sortedApps(apps: List<ApplicationInfo>): List<ApplicationInfo> {
+        val pm = packageManager
+        return apps.sortedWith(compareBy<ApplicationInfo> { if (isBlocked(it.packageName)) 0 else 1 }
+            .thenBy { pm.getApplicationLabel(it).toString().lowercase() })
+    }
+
     private fun applyFilter(query: String) {
+        currentQuery = query
         val pm = packageManager
         val filtered = if (query.isBlank()) allApps else allApps.filter {
             pm.getApplicationLabel(it).toString().contains(query, ignoreCase = true)
         }
-        listView.adapter = BlockAppAdapter(filtered)
+        listView.adapter = BlockAppAdapter(sortedApps(filtered))
     }
 
     private fun loadLaunchableApps(): List<ApplicationInfo> {
@@ -165,13 +179,8 @@ class AppPickerActivity : Activity() {
             val blockForButton = Button(context)
             blockForButton.text = "Block for..."
             blockForButton.isAllCaps = false
-            blockForButton.textSize = 13f
             blockForButton.setTextColor(resources.getColor(R.color.premium_text, theme))
-            blockForButton.setBackgroundResource(R.drawable.pill_button)
-            blockForButton.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_timer, 0, 0, 0)
-            blockForButton.compoundDrawablePadding = (6 * resources.displayMetrics.density).toInt()
-            val hp = (14 * resources.displayMetrics.density).toInt()
-            blockForButton.setPadding(hp, 0, hp, 0)
+            blockForButton.setBackgroundResource(R.drawable.button_premium)
             topRow.addView(blockForButton)
 
             row.addView(topRow)
@@ -190,10 +199,8 @@ class AppPickerActivity : Activity() {
 
             blockForButton.setOnClickListener {
                 showSetTimerDialog(info.packageName, label) {
-                    statusView.text = statusFor(info.packageName)
-                    statusView.visibility = View.VISIBLE
-                    blockForButton.isEnabled = false
-                    blockForButton.alpha = 0.5f
+                    applyFilter(currentQuery)
+                    listView.setSelection(0)
                 }
             }
 
