@@ -64,6 +64,17 @@ class StreakActivity : Activity() {
         findViewById<Button>(R.id.streakSetButton).setOnClickListener {
             pickStreakStart()
         }
+        // Timer does NOT auto-start on opening IRON WILL. First time
+        // (no streak_start stored, or after a reset) the centre shows
+        // "Start"; only tapping it stores the start time and begins
+        // the timer + red wheel.
+        findViewById<Button>(R.id.streakStartButton).setOnClickListener {
+            val prefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
+            if (prefs.getLong("streak_start", 0L) == 0L) {
+                prefs.edit().putLong("streak_start", System.currentTimeMillis()).apply()
+            }
+            handler.removeCallbacksAndMessages(null); tick()
+        }
         findViewById<android.view.View>(R.id.rankCard).setOnClickListener {
             showRank()
         }
@@ -72,7 +83,8 @@ class StreakActivity : Activity() {
     /** Set streak start: date first, then hour/minute of that day. */
     private fun pickStreakStart() {
         val prefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
-        val start = prefs.getLong("streak_start", System.currentTimeMillis())
+        val stored = prefs.getLong("streak_start", 0L)
+        val start = if (stored == 0L) System.currentTimeMillis() else stored
         val cal = java.util.Calendar.getInstance().apply { timeInMillis = start }
         android.app.DatePickerDialog(this, { _, year, month, day ->
             val is24 = android.text.format.DateFormat.is24HourFormat(this)
@@ -115,11 +127,21 @@ class StreakActivity : Activity() {
     private fun tick() {
         if (!ticking) return
         val prefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
-        var start = prefs.getLong("streak_start", 0L)
-        if (start == 0L) {
-            start = System.currentTimeMillis()
-            prefs.edit().putLong("streak_start", start).apply()
+        val start = prefs.getLong("streak_start", 0L)
+        val startButton = findViewById<Button>(R.id.streakStartButton)
+        if (start == 0L || start > System.currentTimeMillis()) {
+            // Not started yet: opening this screen must NOT start the
+            // timer. Show "Start" in the centre, 0 Days / 00:00:00,
+            // and an empty wheel (no red at all) until Start is tapped.
+            daysText.text = "0 Days"
+            timeText.text = "00:00:00"
+            findViewById<StreakRingView>(R.id.streakRing).fraction = 0f
+            startButton.visibility = android.view.View.VISIBLE
+            updateRankCard(0L)
+            handler.postDelayed({ tick() }, 1000)
+            return
         }
+        startButton.visibility = android.view.View.GONE
         val elapsed = maxOf(0L, System.currentTimeMillis() - start)
         val days = elapsed / 86_400_000L
         val hours = (elapsed / 3_600_000L) % 24
@@ -127,25 +149,16 @@ class StreakActivity : Activity() {
         val seconds = (elapsed / 1000L) % 60
 
         daysText.text = "$days Days"
-        // Ring = progress through the CALENDAR day: empty at local
-        // midnight, full at the next midnight, then it restarts. (Old
-        // code used elapsed % 24h, so it reset at the streak-start
-        // time of day instead.) Day length is computed from the two
-        // midnights so DST-shortened/lengthened days still fill fully.
-        val nowMs = System.currentTimeMillis()
-        val midnight = java.util.Calendar.getInstance().apply {
-            timeInMillis = nowMs
-            set(java.util.Calendar.HOUR_OF_DAY, 0)
-            set(java.util.Calendar.MINUTE, 0)
-            set(java.util.Calendar.SECOND, 0)
-            set(java.util.Calendar.MILLISECOND, 0)
-        }
-        val dayStartMs = midnight.timeInMillis
-        midnight.add(java.util.Calendar.DAY_OF_YEAR, 1)
-        val dayLengthMs = (midnight.timeInMillis - dayStartMs).coerceAtLeast(1L)
-        val dayFraction = ((nowMs - dayStartMs).toFloat() / dayLengthMs.toFloat())
-            .coerceIn(0f, 1f)
-        findViewById<StreakRingView>(R.id.streakRing).fraction = dayFraction
+        // Red wheel = progress through the current 24-hour cycle
+        // counted from the streak start moment: at Start it is 0
+        // (nothing red visible), it grows minute by minute, fills
+        // over 24 hours, then restarts from empty for the next day
+        // ((elapsed mod 24h) / 24h). Quantised to whole minutes so
+        // the first minute shows no red and each minute adds a step.
+        val elapsedInDayMs = elapsed % 86_400_000L
+        val wholeMinutes = elapsedInDayMs / 60_000L
+        findViewById<StreakRingView>(R.id.streakRing).fraction =
+            (wholeMinutes.toFloat() / 1440f).coerceIn(0f, 1f)
         updateRankCard(elapsed)
         timeText.text = String.format("%02d:%02d:%02d", hours, minutes, seconds)
 
@@ -177,6 +190,13 @@ class StreakActivity : Activity() {
     }
 
     private fun confirmReset() {
+        val prefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
+        if (prefs.getLong("streak_start", 0L) == 0L) {
+            android.widget.Toast.makeText(
+                this, "Timer not started yet — tap Start first.",
+                android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
         // A written reason is required: Reset stays disabled until the
         // user writes why, and the reason is saved into History.
         val pad = (20 * resources.displayMetrics.density).toInt()
@@ -236,17 +256,20 @@ class StreakActivity : Activity() {
         val encodedReason = java.net.URLEncoder.encode(reason, "UTF-8")
         val entry = "$oldStart:${System.currentTimeMillis()}:$encodedReason"
         val updated = if (history.isEmpty()) entry else "$history,$entry"
+        // After reset the timer stops and the screen returns to the
+        // "Start" state; it only runs again when Start is tapped.
         prefs.edit()
             .putString("streak_history", updated)
-            .putLong("streak_start", System.currentTimeMillis())
+            .putLong("streak_start", 0L)
             .apply()
         handler.removeCallbacksAndMessages(null); tick()
     }
 
     private fun showRank() {
         val prefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
-        val start = prefs.getLong("streak_start", System.currentTimeMillis())
-        val days = (System.currentTimeMillis() - start) / 86_400_000L
+        val start = prefs.getLong("streak_start", 0L)
+        val days = if (start == 0L) 0L
+            else maxOf(0L, System.currentTimeMillis() - start) / 86_400_000L
         val current = RANKS.last { days >= it.first }
         val sb = StringBuilder()
         sb.append("Your streak: $days day(s)\n\n")
