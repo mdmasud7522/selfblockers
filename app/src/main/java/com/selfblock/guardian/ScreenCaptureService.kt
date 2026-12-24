@@ -119,7 +119,7 @@ class ScreenCaptureService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
+        val resultCode = intent!!.getIntExtra(EXTRA_RESULT_CODE, 0)
         @Suppress("DEPRECATION")
         val resultData = intent.getParcelableExtra<Intent>(EXTRA_RESULT_DATA)
         if (resultData == null) {
