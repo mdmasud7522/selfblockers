@@ -102,11 +102,28 @@ class ScreenCaptureService : Service() {
             return START_STICKY
         }
 
-        val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, -1) ?: -1
+        // NOTE: Activity.RESULT_OK is -1, so -1 must never be used as
+        // the "missing" sentinel here -- that was the 2.0 bug: a
+        // successful consent (resultCode=-1) was read as "no consent
+        // data" and scanning failed every time. Use hasExtra instead.
+        val hasConsent = intent?.hasExtra(EXTRA_RESULT_CODE) == true &&
+            intent.hasExtra(EXTRA_RESULT_DATA)
+        if (!hasConsent) {
+            // A start without consent (null-intent START_STICKY
+            // restart, or any stray start) must not kill a running
+            // capture, save a failure, or show a scary toast.
+            // Running case already returned above; here just stop
+            // quietly with the dot truthfully red.
+            android.util.Log.w("ScreenCapture", "start without consent ignored")
+            setRunning(false)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
         @Suppress("DEPRECATION")
-        val resultData = intent?.getParcelableExtra<Intent>(EXTRA_RESULT_DATA)
-        if (resultCode == -1 || resultData == null) {
-            failStart("consent", IllegalStateException("No screen-capture consent data"))
+        val resultData = intent.getParcelableExtra<Intent>(EXTRA_RESULT_DATA)
+        if (resultData == null) {
+            failStart("consent", IllegalStateException("Consent data was empty"))
             return START_NOT_STICKY
         }
 

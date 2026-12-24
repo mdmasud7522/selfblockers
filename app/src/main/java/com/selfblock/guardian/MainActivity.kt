@@ -131,7 +131,10 @@ class MainActivity : Activity() {
             }
             // Toggle ON (or restart after reboot): remember the choice,
             // then run the existing model check + capture-consent flow.
-            scanPrefs.edit().putBoolean(ScreenCaptureService.KEY_IMAGE_SCAN_ENABLED, true).apply()
+            scanPrefs.edit().putBoolean(ScreenCaptureService.KEY_IMAGE_SCAN_ENABLED, true)
+                .remove(ScreenCaptureService.KEY_SCAN_LAST_ERROR)
+                .remove(ScreenCaptureService.KEY_SCAN_LAST_ERROR_AT)
+                .apply()
             // Plain stream check: openFd() throws for compressed
             // assets and wrongly reported the model as missing.
             val hasModel = try {
