@@ -9,6 +9,8 @@ import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
 import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import java.security.MessageDigest
 
@@ -31,8 +33,6 @@ class AppOpenLockSetupActivity : FragmentActivity() {
 
         val currentPinInput = findViewById<EditText>(R.id.openLockCurrentPinInput)
         if (alreadySet) {
-            // Changeable, but only with the current PIN: show the form
-            // pre-filled (PIN + fingerprint on) instead of a dead end.
             infoText.visibility = View.GONE
             lockedText.visibility = View.VISIBLE
             currentPinInput.visibility = View.VISIBLE
@@ -64,8 +64,6 @@ class AppOpenLockSetupActivity : FragmentActivity() {
             val useFingerprint = fingerprintCheckbox.isChecked
 
             if (!usePin) {
-                // PIN is required as fallback: fingerprint-only can lock the
-                // user out permanently if biometrics stop working.
                 Toast.makeText(this, "Set a PIN too — it is the fallback if fingerprint fails.", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
@@ -94,21 +92,72 @@ class AppOpenLockSetupActivity : FragmentActivity() {
                 }
             }
 
+            fun saveSetup() {
+                val editor = prefs.edit()
+                if (pinHash != null) editor.putString(AppOpenLock.KEY_PIN_HASH, pinHash)
+                editor.putBoolean(AppOpenLock.KEY_FINGERPRINT_ENABLED, useFingerprint)
+                editor.apply()
+                AppOpenLock.markVerified()
+                Toast.makeText(this, "App Open Lock is set.", Toast.LENGTH_LONG).show()
+                finish()
+            }
+
             AlertDialog.Builder(this)
                 .setTitle("Set App Open Lock?")
                 .setMessage("This locks Self Controller every time it opens. You can change it later with the current PIN.")
                 .setPositiveButton("Set it") { _, _ ->
-                    val editor = prefs.edit()
-                    if (pinHash != null) editor.putString(AppOpenLock.KEY_PIN_HASH, pinHash)
-                    editor.putBoolean(AppOpenLock.KEY_FINGERPRINT_ENABLED, useFingerprint)
-                    editor.apply()
-                    AppOpenLock.markVerified()
-                    Toast.makeText(this, "App Open Lock is set.", Toast.LENGTH_LONG).show()
-                    finish()
+                    // Setup verification (2.3): confirm fingerprint once
+                    // before saving, like other lock apps. Cancel means
+                    // setup is NOT saved. No fingerprint enrolled means
+                    // save with PIN only, with a clear note.
+                    if (canUseBiometric) {
+                        verifyFingerprint(
+                            onVerified = { saveSetup() },
+                            onCancelled = {
+                                Toast.makeText(
+                                    this,
+                                    "Fingerprint not verified — App Open Lock was not saved.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        )
+                    } else {
+                        Toast.makeText(
+                            this,
+                            "Fingerprint not available — saving with PIN only.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        saveSetup()
+                    }
                 }
                 .setNegativeButton("Cancel", null)
                 .show()
         }
+    }
+
+    private fun verifyFingerprint(onVerified: () -> Unit, onCancelled: () -> Unit) {
+        val prompt = BiometricPrompt(
+            this,
+            ContextCompat.getMainExecutor(this),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(
+                    result: BiometricPrompt.AuthenticationResult
+                ) {
+                    onVerified()
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    onCancelled()
+                }
+            }
+        )
+        prompt.authenticate(
+            BiometricPrompt.PromptInfo.Builder()
+                .setTitle("Verify fingerprint")
+                .setSubtitle("Confirm your fingerprint to finish setting up App Open Lock")
+                .setNegativeButtonText("Cancel")
+                .build()
+        )
     }
 
     private fun hash(input: String): String {

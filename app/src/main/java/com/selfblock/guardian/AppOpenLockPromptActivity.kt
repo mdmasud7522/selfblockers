@@ -14,15 +14,19 @@ import androidx.fragment.app.FragmentActivity
 import java.security.MessageDigest
 
 /**
- * App Open Lock prompt (1.6): PIN OR fingerprint -- EITHER ONE unlocks.
- * No auto-shown biometric prompt covering the PIN field, no second
- * prompt after a PIN unlock: PIN success cancels biometrics, and
- * fingerprint success finishes without asking for the PIN.
+ * App Open Lock prompt (2.3): fingerprint FIRST, PIN as alternative.
+ * Opening the lock screen automatically offers fingerprint (once per
+ * open). "Try another way" / cancelling drops to the PIN field.
+ * EITHER ONE alone unlocks; cancelling never re-loops fingerprint,
+ * and the fingerprint button stays for manual retry.
  */
 class AppOpenLockPromptActivity : FragmentActivity() {
 
     private var biometricPrompt: BiometricPrompt? = null
     private var succeeded = false
+    private var canUseBiometric = false
+    private var autoPromptShown = false
+    private lateinit var pinInput: EditText
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -32,7 +36,7 @@ class AppOpenLockPromptActivity : FragmentActivity() {
         val storedPinHash = prefs.getString(AppOpenLock.KEY_PIN_HASH, null)
         val fingerprintEnabled = prefs.getBoolean(AppOpenLock.KEY_FINGERPRINT_ENABLED, false)
 
-        val pinInput = findViewById<EditText>(R.id.openLockPromptPinInput)
+        pinInput = findViewById(R.id.openLockPromptPinInput)
         val unlockButton = findViewById<Button>(R.id.openLockPromptUnlockButton)
         val fingerprintButton = findViewById<Button>(R.id.openLockPromptFingerprintButton)
 
@@ -53,25 +57,27 @@ class AppOpenLockPromptActivity : FragmentActivity() {
             }
         }
 
-        val canUseBiometric = fingerprintEnabled && BiometricManager.from(this)
+        canUseBiometric = fingerprintEnabled && BiometricManager.from(this)
             .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
             BiometricManager.BIOMETRIC_SUCCESS
 
         if (canUseBiometric) {
             fingerprintButton.visibility = View.VISIBLE
             fingerprintButton.setOnClickListener { showBiometricPrompt() }
-            // Fingerprint-only setup (no PIN): nothing else to show, so
-            // offer the fingerprint straight away. With a PIN set, the
-            // user picks either one -- no auto prompt over the PIN field.
-            if (storedPinHash == null) showBiometricPrompt()
         } else {
             fingerprintButton.visibility = View.GONE
             if (storedPinHash == null) {
-                // Fingerprint-only was set but biometrics are unavailable:
-                // do not lock the user out of their own app forever.
                 Toast.makeText(this, "Fingerprint unavailable — opening without it this time.", Toast.LENGTH_LONG).show()
                 succeed()
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (canUseBiometric && !autoPromptShown && !succeeded) {
+            autoPromptShown = true
+            pinInput.post { showBiometricPrompt() }
         }
     }
 
@@ -91,7 +97,10 @@ class AppOpenLockPromptActivity : FragmentActivity() {
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    // Cancelled / "Use PIN instead": stay on PIN field.
+                    if (!succeeded && !isFinishing &&
+                        pinInput.visibility == View.VISIBLE) {
+                        pinInput.requestFocus()
+                    }
                 }
             }
         )
@@ -99,8 +108,8 @@ class AppOpenLockPromptActivity : FragmentActivity() {
         prompt.authenticate(
             BiometricPrompt.PromptInfo.Builder()
                 .setTitle("Unlock Self Controller")
-                .setSubtitle("Use your fingerprint, or cancel to type the PIN")
-                .setNegativeButtonText("Use PIN instead")
+                .setSubtitle("Use your fingerprint")
+                .setNegativeButtonText("Try another way")
                 .build()
         )
     }

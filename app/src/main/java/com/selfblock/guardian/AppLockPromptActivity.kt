@@ -13,14 +13,11 @@ import androidx.fragment.app.FragmentActivity
 import java.security.MessageDigest
 
 /**
- * App Lock prompt (1.6): password OR fingerprint -- EITHER ONE unlocks.
- *
- * The biometric prompt is no longer auto-shown on open (that covered
- * the password field and then re-appeared after a password unlock).
- * Both options are on screen together: type the password, or tap the
- * fingerprint button. Whichever succeeds first cancels the other
- * (password success cancels any showing biometric prompt) and unlocks
- * exactly once -- no double prompt.
+ * App Lock prompt (2.3): fingerprint FIRST, password as alternative.
+ * Opening the lock screen automatically offers fingerprint (once per
+ * open). "Try another way" / cancelling drops to the password field.
+ * EITHER ONE alone unlocks; cancelling never re-loops fingerprint,
+ * and the fingerprint button stays for manual retry.
  */
 class AppLockPromptActivity : FragmentActivity() {
 
@@ -31,13 +28,16 @@ class AppLockPromptActivity : FragmentActivity() {
     private var targetPackage = ""
     private var biometricPrompt: BiometricPrompt? = null
     private var unlocked = false
+    private var canUseBiometric = false
+    private var autoPromptShown = false
+    private lateinit var pinInput: EditText
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_app_lock_prompt)
 
         targetPackage = intent.getStringExtra(EXTRA_PACKAGE) ?: ""
-        val pinInput = findViewById<EditText>(R.id.lockPinInput)
+        pinInput = findViewById(R.id.lockPinInput)
         val unlockButton = findViewById<Button>(R.id.unlockButton)
         val fingerprintButton = findViewById<Button>(R.id.lockFingerprintButton)
 
@@ -47,7 +47,6 @@ class AppLockPromptActivity : FragmentActivity() {
             val storedHash = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
                 .getString("applock_pin_hash", null)
             if (storedHash != null && hash(entered) == storedHash) {
-                // Password alone is enough: cancel fingerprint, unlock.
                 biometricPrompt?.cancelAuthentication()
                 unlockAndOpen()
             } else {
@@ -56,7 +55,7 @@ class AppLockPromptActivity : FragmentActivity() {
             }
         }
 
-        val canUseBiometric = BiometricManager.from(this)
+        canUseBiometric = BiometricManager.from(this)
             .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
             BiometricManager.BIOMETRIC_SUCCESS
         if (canUseBiometric) {
@@ -70,8 +69,10 @@ class AppLockPromptActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         BlockAccessibilityService.promptShowing = true
-        // Deliberately NO auto biometric prompt here: the user chooses
-        // password or fingerprint, and one success is enough.
+        if (canUseBiometric && !autoPromptShown && !unlocked) {
+            autoPromptShown = true
+            pinInput.post { showBiometricPrompt() }
+        }
     }
 
     override fun onPause() {
@@ -93,13 +94,11 @@ class AppLockPromptActivity : FragmentActivity() {
                 override fun onAuthenticationSucceeded(
                     result: BiometricPrompt.AuthenticationResult
                 ) {
-                    // Fingerprint alone is enough: no password needed.
                     unlockAndOpen()
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    // Cancelled / "Use password": stay on the password
-                    // field, do not re-show the fingerprint prompt.
+                    if (!unlocked && !isFinishing) pinInput.requestFocus()
                 }
             }
         )
@@ -107,8 +106,8 @@ class AppLockPromptActivity : FragmentActivity() {
         prompt.authenticate(
             BiometricPrompt.PromptInfo.Builder()
                 .setTitle("Unlock app")
-                .setSubtitle("Use your fingerprint, or cancel to type the password")
-                .setNegativeButtonText("Use password")
+                .setSubtitle("Use your fingerprint")
+                .setNegativeButtonText("Try another way")
                 .build()
         )
     }

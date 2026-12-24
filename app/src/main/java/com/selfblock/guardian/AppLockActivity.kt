@@ -1,6 +1,5 @@
 package com.selfblock.guardian
 
-import android.app.Activity
 import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
@@ -19,9 +18,13 @@ import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import java.security.MessageDigest
 
-class AppLockActivity : Activity() {
+class AppLockActivity : FragmentActivity() {
 
     private lateinit var prefs: SharedPreferences
     private var allApps: List<ApplicationInfo> = emptyList()
@@ -72,11 +75,40 @@ class AppLockActivity : Activity() {
                         Toast.makeText(this, "Use at least 4 digits", Toast.LENGTH_SHORT).show()
                         return@setOnClickListener
                     }
-                    prefs.edit().putString("applock_pin_hash", hash(entered)).apply()
-                    passwordInput.text.clear()
-                    changeStage = 0
-                    Toast.makeText(this, "App Lock password saved.", Toast.LENGTH_SHORT).show()
-                    updatePasswordState()
+                    // Setup verification (2.3): confirm fingerprint once
+                    // before saving the password, like other lock apps.
+                    // Cancel means the password is NOT saved. No
+                    // fingerprint enrolled means save with password
+                    // only, with a clear note.
+                    fun savePassword() {
+                        prefs.edit().putString("applock_pin_hash", hash(entered)).apply()
+                        passwordInput.text.clear()
+                        changeStage = 0
+                        Toast.makeText(this, "App Lock password saved.", Toast.LENGTH_SHORT).show()
+                        updatePasswordState()
+                    }
+                    val canUseBiometric = BiometricManager.from(this)
+                        .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
+                        BiometricManager.BIOMETRIC_SUCCESS
+                    if (canUseBiometric) {
+                        verifyFingerprint(
+                            onVerified = { savePassword() },
+                            onCancelled = {
+                                Toast.makeText(
+                                    this,
+                                    "Fingerprint not verified — App Lock password was not saved.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        )
+                    } else {
+                        Toast.makeText(
+                            this,
+                            "Fingerprint not available — saving with password only.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        savePassword()
+                    }
                 }
             }
         }
@@ -91,6 +123,31 @@ class AppLockActivity : Activity() {
         }
 
         updatePasswordState()
+    }
+
+    private fun verifyFingerprint(onVerified: () -> Unit, onCancelled: () -> Unit) {
+        val prompt = BiometricPrompt(
+            this,
+            ContextCompat.getMainExecutor(this),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(
+                    result: BiometricPrompt.AuthenticationResult
+                ) {
+                    onVerified()
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    onCancelled()
+                }
+            }
+        )
+        prompt.authenticate(
+            BiometricPrompt.PromptInfo.Builder()
+                .setTitle("Verify fingerprint")
+                .setSubtitle("Confirm your fingerprint to finish setting up App Lock")
+                .setNegativeButtonText("Cancel")
+                .build()
+        )
     }
 
     private fun updatePasswordState() {
@@ -144,9 +201,6 @@ class AppLockActivity : Activity() {
         return infos.sortedBy { pm.getApplicationLabel(it).toString().lowercase() }
     }
 
-    // Drop already-saved locks only for apps that truly cannot prompt
-    // (Settings/package installer/launcher). Banking/financial/crypto
-    // apps ARE lockable (1.6) -- their exclusion is scanning-only.
     private fun cleanExcludedSelections() {
         val locked = lockedPackages()
         val cleaned = locked.filterNot {
@@ -225,8 +279,6 @@ class AppLockActivity : Activity() {
                 this@AppLockActivity, info.packageName)
             fun refresh() {
                 if (lockExcluded) {
-                    // Visible but not selectable, with the reason on the row,
-                    // instead of a Lock button that would never prompt.
                     toggleButton.text = "Protected"
                     toggleButton.isEnabled = false
                     toggleButton.alpha = 0.45f
