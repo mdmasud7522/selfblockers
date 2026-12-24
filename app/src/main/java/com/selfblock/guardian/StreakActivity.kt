@@ -64,15 +64,16 @@ class StreakActivity : Activity() {
         findViewById<Button>(R.id.streakSetButton).setOnClickListener {
             pickStreakStart()
         }
-        // Timer does NOT auto-start on opening IRON WILL. First time
-        // (no streak_start stored, or after a reset) the centre shows
-        // "Start"; only tapping it stores the start time and begins
-        // the timer + red wheel.
+        // "Start" (red) shows ONLY the very first time ever. Tapping
+        // it begins the timer + red wheel and sets streak_ever_started
+        // so Start never appears again; after a reset the timer
+        // auto-starts from zero instead.
         findViewById<Button>(R.id.streakStartButton).setOnClickListener {
             val prefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
-            if (prefs.getLong("streak_start", 0L) == 0L) {
-                prefs.edit().putLong("streak_start", System.currentTimeMillis()).apply()
-            }
+            prefs.edit()
+                .putLong("streak_start", System.currentTimeMillis())
+                .putBoolean("streak_ever_started", true)
+                .apply()
             handler.removeCallbacksAndMessages(null); tick()
         }
         findViewById<android.view.View>(R.id.rankCard).setOnClickListener {
@@ -98,7 +99,8 @@ class StreakActivity : Activity() {
                         this, "Start date/time cannot be in the future.",
                         android.widget.Toast.LENGTH_SHORT).show()
                 } else {
-                    prefs.edit().putLong("streak_start", chosen.timeInMillis).apply()
+                    prefs.edit().putLong("streak_start", chosen.timeInMillis)
+                        .putBoolean("streak_ever_started", true).apply()
                     val fmt = java.text.SimpleDateFormat(
                         "d MMM yyyy, HH:mm", java.util.Locale.getDefault())
                     android.widget.Toast.makeText(
@@ -124,15 +126,34 @@ class StreakActivity : Activity() {
         ticking = false
     }
 
+    /** True once the timer has ever been started (first Start tap,
+     *  Set, or a streak/history from before this flag existed). */
+    private fun everStarted(prefs: android.content.SharedPreferences): Boolean {
+        if (prefs.getBoolean("streak_ever_started", false)) return true
+        val existing = prefs.getLong("streak_start", 0L) != 0L ||
+            !(prefs.getString("streak_history", "") ?: "").isEmpty()
+        if (existing) {
+            prefs.edit().putBoolean("streak_ever_started", true).apply()
+        }
+        return existing
+    }
+
     private fun tick() {
         if (!ticking) return
         val prefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
-        val start = prefs.getLong("streak_start", 0L)
+        var start = prefs.getLong("streak_start", 0L)
+        if ((start == 0L || start > System.currentTimeMillis()) &&
+            everStarted(prefs)) {
+            // Already started once before (e.g. reset under 1.7 left
+            // streak_start=0): never show Start again, count from now.
+            start = System.currentTimeMillis()
+            prefs.edit().putLong("streak_start", start).apply()
+        }
         val startButton = findViewById<Button>(R.id.streakStartButton)
         if (start == 0L || start > System.currentTimeMillis()) {
-            // Not started yet: opening this screen must NOT start the
-            // timer. Show "Start" in the centre, 0 Days / 00:00:00,
-            // and an empty wheel (no red at all) until Start is tapped.
+            // Very first time only: opening this screen must NOT start
+            // the timer. Show red "Start" in the centre, 0 Days /
+            // 00:00:00, and an empty wheel until Start is tapped.
             daysText.text = "0 Days"
             timeText.text = "00:00:00"
             findViewById<StreakRingView>(R.id.streakRing).fraction = 0f
@@ -256,11 +277,13 @@ class StreakActivity : Activity() {
         val encodedReason = java.net.URLEncoder.encode(reason, "UTF-8")
         val entry = "$oldStart:${System.currentTimeMillis()}:$encodedReason"
         val updated = if (history.isEmpty()) entry else "$history,$entry"
-        // After reset the timer stops and the screen returns to the
-        // "Start" state; it only runs again when Start is tapped.
+        // After reset the timer auto-starts counting from the
+        // beginning right away (00:00:00, empty wheel growing per
+        // minute). "Start" never appears again.
         prefs.edit()
             .putString("streak_history", updated)
-            .putLong("streak_start", 0L)
+            .putLong("streak_start", System.currentTimeMillis())
+            .putBoolean("streak_ever_started", true)
             .apply()
         handler.removeCallbacksAndMessages(null); tick()
     }
