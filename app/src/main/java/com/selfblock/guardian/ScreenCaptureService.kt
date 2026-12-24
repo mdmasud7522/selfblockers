@@ -42,7 +42,11 @@ class ScreenCaptureService : Service() {
         const val KEY_SCAN_LAST_ERROR_AT = "image_scan_last_error_at"
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
-        private const val NOTIF_CHANNEL = "guardian_capture"
+        // New channel id (v2.2): the old "guardian_capture" channel was
+        // already created on the phone, and Android keeps a channel's
+        // original settings, so the minimized settings below need a
+        // fresh channel to actually take effect on upgrade.
+        private const val NOTIF_CHANNEL = "guardian_capture_min"
         private const val NOTIF_ID = 42
         private const val CAPTURE_INTERVAL_MS = 2000L
         @Volatile var isRunning = false
@@ -309,17 +313,38 @@ class ScreenCaptureService : Service() {
     }
 
     private fun buildNotification(): Notification {
+        // Android requires a visible notification while screen capture
+        // (MediaProjection foreground service) runs; it cannot be
+        // removed entirely. Keep it as small as possible: a lock icon
+        // in the status bar, one short word, no sound/vibration/badge,
+        // no heads-up. IMPORTANCE_LOW (not MIN) so the lock icon
+        // stays visible in the status-bar corner on Android 11;
+        // IMPORTANCE_MIN would hide the icon altogether.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
-                NOTIF_CHANNEL, "Guardian image scanning", NotificationManager.IMPORTANCE_LOW
-            )
-            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
-                .createNotificationChannel(channel)
+                NOTIF_CHANNEL, "Guardian", NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                setShowBadge(false)
+                setSound(null, null)
+                enableVibration(false)
+                enableLights(false)
+                lockscreenVisibility = Notification.VISIBILITY_SECRET
+            }
+            val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+            manager.createNotificationChannel(channel)
+            // Clean up the pre-2.2 channel so it does not linger in
+            // system notification settings.
+            try { manager.deleteNotificationChannel("guardian_capture") } catch (_: Throwable) { }
         }
         return NotificationCompat.Builder(this, NOTIF_CHANNEL)
-            .setContentTitle("Guardian is active")
-            .setContentText("Image scanning is running")
+            .setContentTitle("Guardian")
             .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .setSilent(true)
+            .setShowWhen(false)
+            .setOnlyAlertOnce(true)
             .setOngoing(true)
             .build()
     }
