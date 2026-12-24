@@ -27,14 +27,30 @@ object NotificationHelper {
     private const val ID_ADMIN = 3003
     private const val ID_SCANNING = 3004
 
-    /** Stable per-app ID so repeat blocks replace, not duplicate. */
-    fun showBlockedNotification(context: Context, appLabel: String, packageName: String = appLabel) {
+    /**
+     * Stable per-app ID so repeat blocks replace, not duplicate.
+     * Swipe-dismissible (never ongoing) and auto-cancels on tap.
+     * When a keyword matched, the suspicious word is named, e.g.
+     * "Suspicious word 'xxx' — Chrome blocked by Self Controller."
+     */
+    fun showBlockedNotification(
+        context: Context, appLabel: String,
+        packageName: String = appLabel, suspiciousWord: String? = null
+    ) {
         ensureChannel(context, CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_DEFAULT)
+        val text = if (suspiciousWord.isNullOrBlank()) {
+            "\"$appLabel\" was blocked by Self Controller."
+        } else {
+            "Suspicious word '$suspiciousWord' — " +
+                "$appLabel blocked by Self Controller."
+        }
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
-            .setContentTitle("Blocked")
-            .setContentText("\"$appLabel\" was blocked by Self Controller.")
+            .setContentTitle("Blocked by Self Controller")
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setOngoing(false)
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
         try {
@@ -67,10 +83,15 @@ object NotificationHelper {
     } catch (_: Exception) { false }
 
     /**
-     * Warn (once each, ongoing) about every protection permission that is
-     * off; cancel the warning as soon as it is fixed. Called on app
+     * Warn (once each) about every protection permission that is off;
+     * cancel the warning as soon as it is fixed. Called on app
      * open/resume, service connect, boot, and periodically by the
      * accessibility service. Tapping opens the relevant settings.
+     * Warnings are swipe-dismissible (NOT ongoing): swiping one away
+     * removes it, and the next periodic check re-posts it only if the
+     * permission is still off. The image-scanning foreground-service
+     * notification is the only ongoing one (Android requires it while
+     * screen capture runs).
      */
     fun checkPermissionWarnings(context: Context) {
         val prefs = context.getSharedPreferences("guardian_prefs", Context.MODE_PRIVATE)
@@ -137,7 +158,8 @@ object NotificationHelper {
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setOngoing(true)
+            .setOngoing(false)
+            .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(pending)
         try {

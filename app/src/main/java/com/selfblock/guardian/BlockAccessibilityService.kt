@@ -194,10 +194,12 @@ class BlockAccessibilityService : AccessibilityService() {
             } catch (_: Exception) {
             } finally { source.recycle() }
         }
-        if (immediate.isNotBlank() &&
-            (KeywordBlocklist.textContainsBlockedTerm(immediate.toString()) ||
-                CustomBlocklist.containsBlocked(prefs, immediate.toString()))) {
-            triggerBlock(packageName, prefs, now); return
+        if (immediate.isNotBlank()) {
+            val term = KeywordBlocklist.matchedTerm(immediate.toString())
+                ?: CustomBlocklist.matchedTerm(prefs, immediate.toString())
+            if (term != null) {
+                triggerBlock(packageName, prefs, now, term); return
+            }
         }
 
         // 2) Full window scan, throttled -- but always with a trailing
@@ -258,9 +260,10 @@ class BlockAccessibilityService : AccessibilityService() {
         }
         if (screenText.isEmpty()) return
         val combined = "$packageName $screenText"
-        if (KeywordBlocklist.textContainsBlockedTerm(combined) ||
-            CustomBlocklist.containsBlocked(prefs, combined)) {
-            triggerBlock(packageName, prefs, now)
+        val term = KeywordBlocklist.matchedTerm(combined)
+            ?: CustomBlocklist.matchedTerm(prefs, combined)
+        if (term != null) {
+            triggerBlock(packageName, prefs, now, term)
         }
     }
 
@@ -503,11 +506,14 @@ class BlockAccessibilityService : AccessibilityService() {
         pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
     } catch (_: Exception) { packageName }
 
-    private fun showOverlay() {
+    private fun showOverlay(suspiciousWord: String? = null) {
         if (overlayShowing) return
         overlayShowing = true
         val intent = Intent(this, BlockOverlayActivity::class.java)
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        if (!suspiciousWord.isNullOrBlank()) {
+            intent.putExtra(BlockOverlayActivity.EXTRA_SUSPICIOUS_WORD, suspiciousWord)
+        }
         startActivity(intent)
     }
 
@@ -522,12 +528,15 @@ class BlockAccessibilityService : AccessibilityService() {
         showOverlay()
     }
 
-    private fun triggerBlock(packageName: String, prefs: SharedPreferences, now: Long) {
+    private fun triggerBlock(
+        packageName: String, prefs: SharedPreferences, now: Long,
+        suspiciousWord: String? = null
+    ) {
         val lastNotified = lastNotifiedAt[packageName] ?: 0L
         if (now - lastNotified > NOTIFY_COOLDOWN_MS) {
             lastNotifiedAt[packageName] = now
             NotificationHelper.showBlockedNotification(
-                this, appLabel(packageName), packageName)
+                this, appLabel(packageName), packageName, suspiciousWord)
             val strikeKey = "strike_$packageName"
             val strikes = prefs.getInt(strikeKey, 0) + 1
             if (strikes >= 3) {
@@ -544,14 +553,14 @@ class BlockAccessibilityService : AccessibilityService() {
                 if (lastForegroundPackage == packageName) {
                     lastOverlayAt = System.currentTimeMillis()
                     performGlobalAction(GLOBAL_ACTION_HOME)
-                    showOverlay()
+                    showOverlay(suspiciousWord)
                 }
             }, OVERLAY_COOLDOWN_MS)
             return
         }
         lastOverlayAt = now
         performGlobalAction(GLOBAL_ACTION_HOME)
-        showOverlay()
+        showOverlay(suspiciousWord)
     }
 
     override fun onInterrupt() {}

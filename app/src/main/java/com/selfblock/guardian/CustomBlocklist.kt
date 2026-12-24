@@ -49,13 +49,12 @@ object CustomBlocklist {
         }
     }
 
-    fun containsBlocked(prefs: android.content.SharedPreferences, raw: String?): Boolean {
-        if (raw.isNullOrBlank()) return false
-        val text = KeywordBlocklist.normalize(raw)
-        if (getDomains(prefs).any { text.contains(KeywordBlocklist.normalize(it)) }) return true
-        if (getWords(prefs).any { text.contains(KeywordBlocklist.normalize(it)) }) return true
-        return false
-    }
+    /** Matched custom entry (for the block notification), or null. */
+    fun matchedTerm(prefs: android.content.SharedPreferences, raw: String?): String? =
+        KeywordBlocklist.matchedCustomTerm(raw, getDomains(prefs) + getWords(prefs))
+
+    fun containsBlocked(prefs: android.content.SharedPreferences, raw: String?): Boolean =
+        matchedTerm(prefs, raw) != null
 
     fun allEntries(prefs: android.content.SharedPreferences): List<String> =
         (getWords(prefs) + getDomains(prefs)).sorted()
