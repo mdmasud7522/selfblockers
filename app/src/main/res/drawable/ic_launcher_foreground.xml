@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Original green/white shield logo, foreground layer of the adaptive
-     icon. Shield scaled to 62% around the centre (54,54) -- noticeably
+     icon. Shield scaled to 62% around the centre (54,54), noticeably
      smaller than the previous 80%, with a generous green margin all
      around, matching the older square icon's proportion. Background
      green is @color/ic_launcher_background. -->
