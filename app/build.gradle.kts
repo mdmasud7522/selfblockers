@@ -85,9 +85,15 @@ run {
         "mdpi" to 48, "hdpi" to 72, "xhdpi" to 96,
         "xxhdpi" to 144, "xxxhdpi" to 192
     )
+    // Remove any stale SC-shield icon files a cached workspace may hold,
+    // so no SC artwork can leak into the APK. The SC base64 artwork
+    // (app/icon/launcher_icon.png.b64) is no longer referenced anywhere.
+    file("src/main/res/drawable-nodpi/ic_launcher_foreground.png").delete()
     for ((density, size) in densities) {
         writeIcon("src/main/res/mipmap-$density/ic_launcher.png", size)
         writeIcon("src/main/res/mipmap-$density/ic_launcher_round.png", size, round = true)
+        writeIcon("src/main/res/mipmap-$density/ic_launcher_green.png", size)
+        writeIcon("src/main/res/mipmap-$density/ic_launcher_green_round.png", size, round = true)
     }
 }
 
@@ -104,8 +110,8 @@ android {
         applicationId = "com.selfblock.guardian"
         minSdk = 26
         targetSdk = 34
-        versionCode = 19
-        versionName = "2.8"
+        versionCode = 20
+        versionName = "2.9"
     }
 
     signingConfigs {

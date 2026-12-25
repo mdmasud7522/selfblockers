@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Original green/white shield logo, foreground layer of the adaptive
+     icon. Shield scaled to 80% around the centre (54,54) so the whole
+     logo fits inside round/squircle masks with margin; sides are not
+     clipped. Background green is @color/ic_launcher_background. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,26.8 L74.8,36.4 V55.6 C74.8,71.6 65.2,81.2 54,86 C42.8,81.2 33.2,71.6 33.2,55.6 V36.4 Z" />
+    <path
+        android:fillColor="#2E7D32"
+        android:pathData="M47.6,54 L52.4,58.8 L62,47.6 L65.2,50.8 L52.4,65.2 L44.4,57.2 Z" />
+</vector>

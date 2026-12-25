@@ -11,8 +11,8 @@
     <application
         android:name=".SelfControllerApp"
         android:allowBackup="false"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:icon="@mipmap/ic_launcher_green"
+        android:roundIcon="@mipmap/ic_launcher_green_round"
         android:label="Self Controller"
         android:theme="@style/Theme.AppCompat.Light.NoActionBar">
 
