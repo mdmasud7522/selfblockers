@@ -11,9 +11,15 @@ import android.view.accessibility.AccessibilityNodeInfo
 class BlockAccessibilityService : AccessibilityService() {
 
     companion object {
-        // Unlock session lives in UnlockGrace: NO time limit (1.6).
-        // It ends on screen-off or when the app's task is removed
-        // from Recents (best-effort Recents watch below).
+        // Unlock session lives in UnlockGrace: NO time limit, and no
+        // timer either (user rejected timer relock). Since 2.7 the
+        // session ends the moment the user LEAVES the unlocked app:
+        // Home, Recents, another app, Self Controller itself, or
+        // screen-off. Coming back -- icon, Recents card, or after
+        // swiping the task away -- always prompts again. The old rule
+        // (only screen-off or a best-effort Recents card-disappearance
+        // guess within 4s) meant in practice the app never re-locked
+        // on this phone, which is the bug the user reported.
         fun markUnlocked(packageName: String) {
             UnlockGrace.markUnlocked(packageName)
             promptingForPackageStatic = ""
@@ -52,6 +58,13 @@ class BlockAccessibilityService : AccessibilityService() {
     }
 
     private var lastForegroundPackage = ""
+    // Last REAL app in the foreground for App Lock session purposes:
+    // keyboard, SystemUI shade, permission/biometric/chooser dialogs
+    // and our own prompt/overlay activities never replace it, so
+    // returning from those to the same app does not re-prompt, while
+    // a window switch to any other real app ends the previous app's
+    // unlock session (2.7).
+    private var sessionForegroundPackage = ""
     private var promptingForPackage: String
         get() = promptingForPackageStatic
         set(v) { promptingForPackageStatic = v }
@@ -112,18 +125,63 @@ class BlockAccessibilityService : AccessibilityService() {
         if (lowerPkg.contains("inputmethod") || lowerPkg.contains("keyboard") ||
             lowerPkg.contains("gboard") || lowerPkg.contains("swiftkey")) return
 
-        // SystemUI / launcher: possibly the Recents screen. Watch it for
-        // task-removal (swipe-away) of unlocked apps; never scan it and
-        // never let it end a session by itself. Returning to an unlocked
-        // app from Recents/Home must NOT re-prompt (1.6 rule).
+        // SystemUI / launcher. Home and Recents mean the user LEFT the
+        // current app (2.7): end every App Lock unlock session right
+        // there, so reopening the app -- from its icon, from its
+        // Recents card, or fresh after swiping the card away --
+        // prompts again, exactly like Self Controller itself after
+        // its task is removed. This no longer depends on guessing a
+        // card disappearance inside Recents (the old 4s heuristic
+        // simply never fired on the user's phone, so nothing ever
+        // re-locked). The notification shade / volume panel (SystemUI
+        // but not Recents) is transient: pulling it down and going
+        // back to the same app does NOT re-prompt.
         val launcherPkg = ExcludedApps.launcherPackage(this)
         if (packageName == "com.android.systemui" || packageName == launcherPkg) {
+            val cls = event.className?.toString()?.lowercase() ?: ""
+            val isRecents = cls.contains("recent") || cls.contains("overview")
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+                (packageName == launcherPkg || isRecents)) {
+                UnlockGrace.clearAll()
+                sessionForegroundPackage = ""
+                if (promptingForPackage.isNotEmpty() &&
+                    !UnlockGrace.isUnlocked(promptingForPackage)) {
+                    // Prompt was abandoned via Home/Recents; allow a
+                    // fresh prompt on the next open.
+                    promptingForPackage = ""
+                }
+            }
             watchRecents(event, packageName)
             prefs.edit().putString("foreground_package", packageName).apply()
             return
         }
         inRecents = false
         recentsBaseline = emptySet()
+
+        // --- App Lock session transitions (2.7) ---
+        // Only a real window switch counts as leaving an app; content
+        // or text events from background windows must not end a
+        // session. Transient system surfaces (permission dialog,
+        // biometric prompt, share chooser, incoming-call UI, generic
+        // system dialogs) and our own prompt/overlay activities are
+        // not "leaving": the user returns to the same app afterwards
+        // with no re-prompt. A switch to any other real app -- or to
+        // Self Controller's own screens -- ends the previous app's
+        // unlock session immediately.
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            !isTransientPackage(packageName)) {
+            val cls = event.className?.toString()?.lowercase() ?: ""
+            val ownTransient = packageName == this.packageName &&
+                (cls.contains("applockprompt") || cls.contains("blockoverlay") ||
+                    cls.contains("pinunlock") || cls.contains("appopenlockprompt"))
+            if (!ownTransient) {
+                if (sessionForegroundPackage.isNotEmpty() &&
+                    sessionForegroundPackage != packageName) {
+                    UnlockGrace.relock(sessionForegroundPackage)
+                }
+                sessionForegroundPackage = packageName
+            }
+        }
 
         if (packageName != lastForegroundPackage) {
             if (promptingForPackage.isNotEmpty() && promptingForPackage != packageName &&
@@ -265,6 +323,23 @@ class BlockAccessibilityService : AccessibilityService() {
         if (term != null) {
             triggerBlock(packageName, prefs, now, term)
         }
+    }
+
+    /**
+     * System surfaces that appear OVER the current app and hand back
+     * to it: permission dialogs, biometric prompts, share choosers,
+     * incoming-call UI, generic system dialogs. Visiting one is not
+     * leaving the app, so it never ends an unlock session. (Keyboard
+     * and SystemUI shade are handled earlier; the App Lock prompt and
+     * block overlay are our own transient activities, handled above.)
+     */
+    private fun isTransientPackage(packageName: String): Boolean {
+        val p = packageName.lowercase()
+        return p == "android" ||
+            p.contains("permissioncontroller") ||
+            p.contains("intentresolver") ||
+            p.contains("incallui") ||
+            p.contains("biometric")
     }
 
     /**

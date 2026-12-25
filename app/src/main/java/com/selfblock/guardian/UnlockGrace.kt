@@ -1,25 +1,26 @@
-package com.selfblock.guardian
-
 /**
- * App Lock unlock session (1.6 semantics, per user request):
+ * App Lock unlock session (2.7 semantics, per user request):
  *
- * There is NO time limit any more. Once an app is unlocked it stays
- * unlocked for as long as its task remains alive -- switching to other
- * apps, Home, or Recents and coming back does NOT re-prompt, however
- * long the gap.
+ * There is NO time limit and NO timer. An unlocked app stays
+ * unlocked only while the user stays inside it (in-app screens,
+ * keyboard, permission/biometric dialogs, notification shade and
+ * the lock prompt itself do not count as leaving).
  *
- * The session ends only when:
- *  - the screen turns off ([clearAll], called from the screen-off
- *    receivers), or
- *  - the app's task is removed from Recents (swiped away / Clear all).
- *    Android gives no direct "other app's task removed" callback to a
- *    normal app, so BlockAccessibilityService detects this best-effort
- *    from the Recents screen (the unlocked app's card disappearing)
- *    and calls [relock]. For THIS app, LockSessionService.onTaskRemoved
- *    is exact.
+ * The session ends the moment the user leaves the app:
+ *  - Home or Recents (BlockAccessibilityService clears all
+ *    sessions there, so reopening from the icon, from the Recents
+ *    card, or fresh after swiping the card away always prompts),
+ *  - switching to any other app, including Self Controller,
+ *  - Back-exiting the app (lands on Home or the previous app),
+ *  - the screen turning off ([clearAll]).
  *
- * If detection misses a swipe-away on some OEM Recents UI, the app
- * simply stays unlocked until screen-off -- it never re-locks early.
+ * Before 2.7 a session ended only on screen-off or when a
+ * best-effort Recents card-disappearance guess fired within 4s of
+ * entering Recents; on the user's phone that guess never fired, so
+ * a once-unlocked app effectively never re-locked. Leaving-based
+ * relock needs no such guess: the foreground switch itself is the
+ * signal, the same way App Open Lock re-locks after Self
+ * Controller's task is removed.
  */
 object UnlockGrace {
 
@@ -32,7 +33,7 @@ object UnlockGrace {
         if (packageName.isNotEmpty()) sessions.add(packageName)
     }
 
-    /** Leaving the foreground no longer starts any clock. Kept for callers. */
+    /** Kept for callers; leaving is handled by the accessibility service. */
     @Synchronized
     fun onLeave(packageName: String) { /* no-op: background time never re-locks */ }
 
