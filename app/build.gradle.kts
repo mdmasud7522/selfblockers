@@ -1,4 +1,8 @@
 import java.util.Base64
+import java.awt.RenderingHints
+import java.awt.geom.Ellipse2D
+import java.awt.image.BufferedImage
+import javax.imageio.ImageIO
 
 // Fixed personal signing key: decode app/debug.keystore.b64 on the fly
 // so every CI build is signed with the same key and installs as an update.
@@ -22,6 +26,44 @@ if (modelB64Parts.size == 6) {
     }
 }
 
+// Launcher icon: the supplied SC shield artwork is committed base64
+// (app/icon/launcher_icon.png.b64, 512x512 PNG) and generated into
+// adaptive foreground + legacy/round mipmap PNGs at build time, the
+// same pattern as the signing key and model above.
+val iconB64 = file("icon/launcher_icon.png.b64")
+if (iconB64.exists()) {
+    val iconBytes = Base64.getMimeDecoder().decode(iconB64.readText())
+    val source = ImageIO.read(iconBytes.inputStream())
+    fun scaled(size: Int, round: Boolean): BufferedImage {
+        val img = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
+        val g = img.createGraphics()
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
+        g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY)
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+        if (round) g.clip = Ellipse2D.Double(0.0, 0.0, size.toDouble(), size.toDouble())
+        g.drawImage(source, 0, 0, size, size, null)
+        g.dispose()
+        return img
+    }
+    fun writeIcon(path: String, size: Int, round: Boolean = false) {
+        val out = file(path)
+        out.parentFile.mkdirs()
+        ImageIO.write(scaled(size, round), "png", out)
+    }
+    // Adaptive icon foreground (108dp at xxxhdpi = 432px); the artwork
+    // already carries generous padding, so the shield stays inside the
+    // circular/squircle mask safe zone.
+    writeIcon("src/main/res/drawable-nodpi/ic_launcher_foreground.png", 432)
+    val densities = mapOf(
+        "mdpi" to 48, "hdpi" to 72, "xhdpi" to 96,
+        "xxhdpi" to 144, "xxxhdpi" to 192
+    )
+    for ((density, size) in densities) {
+        writeIcon("src/main/res/mipmap-$density/ic_launcher.png", size)
+        writeIcon("src/main/res/mipmap-$density/ic_launcher_round.png", size, round = true)
+    }
+}
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -35,8 +77,8 @@ android {
         applicationId = "com.selfblock.guardian"
         minSdk = 26
         targetSdk = 34
-        versionCode = 16
-        versionName = "2.5"
+        versionCode = 17
+        versionName = "2.6"
     }
 
     signingConfigs {
