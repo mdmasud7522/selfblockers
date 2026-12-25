@@ -41,6 +41,10 @@ class BlockAccessibilityService : AccessibilityService() {
         private const val OVERLAY_COOLDOWN_MS = 1_500L
         private const val MAX_NODES = 2500
         private const val MAX_CHARS = 60_000
+        // Node texts are joined with a long separator so words from
+        // DIFFERENT nodes can never fuse into a phrase or a spaced-
+        // letter match (s|e|x across three labels is not "sex").
+        private const val NODE_JOINER = " \u0001\u0001\u0001\u0001 "
 
         // Shared with the App Lock picker (ExcludedApps) so picker and
         // enforcement can never disagree about Settings apps.
@@ -102,6 +106,7 @@ class BlockAccessibilityService : AccessibilityService() {
         }
         screenOffReceiver = receiver
         registerReceiver(receiver, android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF))
+        clearLegacyStrikeBlocks(getSharedPreferences("guardian_prefs", MODE_PRIVATE))
         NotificationHelper.checkPermissionWarnings(this)
         handler.postDelayed(permissionCheckLoop, 5 * 60_000L)
     }
@@ -239,15 +244,21 @@ class BlockAccessibilityService : AccessibilityService() {
         //    feed) or the search UI is a separate window -- the old code
         //    relied on the throttled full-tree scan and missed these.
         val immediate = StringBuilder()
-        event.text?.forEach { immediate.append(it).append(' ') }
-        event.contentDescription?.let { immediate.append(it).append(' ') }
+        event.text?.forEach { immediate.append(it).append(NODE_JOINER) }
         val source = try { event.source } catch (_: Exception) { null }
         if (source != null) {
             try {
-                if (!source.isPassword) {
-                    source.text?.let { immediate.append(it).append(' ') }
-                    source.contentDescription?.let { immediate.append(it).append(' ') }
-                    source.hintText?.let { immediate.append(it).append(' ') }
+                // Visible text only. contentDescription / hintText of
+                // arbitrary nodes are non-visible labels (icon names,
+                // hidden menu items, subtitle-format lists like
+                // ".ass") and produced blocks with no such word on
+                // screen (PLAYit 'ass', 3.1). The one exception: the
+                // hint of an editable field is shown on screen.
+                if (!source.isPassword && source.isVisibleToUser) {
+                    source.text?.let { immediate.append(it).append(NODE_JOINER) }
+                    if (source.isEditable) {
+                        source.hintText?.let { immediate.append(it).append(NODE_JOINER) }
+                    }
                 }
             } catch (_: Exception) {
             } finally { source.recycle() }
@@ -301,11 +312,24 @@ class BlockAccessibilityService : AccessibilityService() {
                         lp.contains("keyboard") || lp.contains("gboard")) {
                         root.recycle(); continue
                     }
+                    // Only the foreground app's own windows. The
+                    // windows list also contains apps BEHIND it;
+                    // scanning those attributed another app's text
+                    // to the foreground app (reasonless blocks).
+                    if (rp != packageName) {
+                        root.recycle(); continue
+                    }
                     roots.add(root)
                 }
             }
             if (roots.isEmpty()) {
-                rootInActiveWindow?.let { roots.add(it) }
+                val active = rootInActiveWindow
+                if (active != null &&
+                    active.packageName?.toString() == packageName) {
+                    roots.add(active)
+                } else {
+                    active?.recycle()
+                }
             }
             // Pass 1: editable / focused / search nodes first, so a search
             // box is checked before a huge feed eats the node budget.
@@ -317,7 +341,9 @@ class BlockAccessibilityService : AccessibilityService() {
             for (r in roots) try { r.recycle() } catch (_: Exception) { }
         }
         if (screenText.isEmpty()) return
-        val combined = "$packageName $screenText"
+        // The package name itself is not screen content; scanning
+        // it let a package segment read as a keyword.
+        val combined = screenText.toString()
         val term = KeywordBlocklist.matchedTerm(combined)
             ?: CustomBlocklist.matchedTerm(prefs, combined)
         if (term != null) {
@@ -514,10 +540,21 @@ class BlockAccessibilityService : AccessibilityService() {
                     while (queue.isNotEmpty()) queue.removeFirst().first.recycle()
                     return
                 }
-                if (!n.isPassword) {
-                    n.text?.let { out.append(it).append(' ') }
-                    n.contentDescription?.let { out.append(it).append(' ') }
-                    n.hintText?.let { out.append(it).append(' ') }
+                // Visible text only (see immediate scan): hidden /
+                // off-screen nodes and their contentDescription /
+                // hintText labels are not words on the screen.
+                if (!n.isPassword && n.isVisibleToUser) {
+                    val txt = n.text
+                    if (!txt.isNullOrBlank()) {
+                        out.append(txt).append(NODE_JOINER)
+                    } else if (n.isClickable) {
+                        // Icon-only buttons: their label is what the
+                        // user sees announced; keep only for visible
+                        // clickable nodes with no text of their own.
+                        n.contentDescription?.let {
+                            out.append(it).append(NODE_JOINER)
+                        }
+                    }
                 }
                 if (d <= 60) {
                     for (i in 0 until n.childCount) {
@@ -559,10 +596,11 @@ class BlockAccessibilityService : AccessibilityService() {
                     className.contains("edittext") || className.contains("search") ||
                     viewId.contains("search") || viewId.contains("query") ||
                     viewId.contains("input")
-                if (priority && !n.isPassword) {
-                    n.text?.let { out.append(it).append(' ') }
-                    n.contentDescription?.let { out.append(it).append(' ') }
-                    n.hintText?.let { out.append(it).append(' ') }
+                if (priority && !n.isPassword && n.isVisibleToUser) {
+                    n.text?.let { out.append(it).append(NODE_JOINER) }
+                    if (n.isEditable) {
+                        n.hintText?.let { out.append(it).append(NODE_JOINER) }
+                    }
                 }
                 for (i in 0 until n.childCount) {
                     val child = try { n.getChild(i) } catch (_: Exception) { null }
@@ -603,6 +641,34 @@ class BlockAccessibilityService : AccessibilityService() {
         showOverlay()
     }
 
+    /**
+     * One-time 3.2 migration: the removed 3-strike rule stored its
+     * 1-hour auto-blocks in the same BlockTimerStore map as manual
+     * timers, with no marker telling them apart. A strike block
+     * always expires within 60 minutes of being set, so on first
+     * run of 3.2 clear every finite timer expiring within the next
+     * 65 minutes (currently auto-blocked apps are freed at once)
+     * and all strike counters. Permanent (MAX_VALUE) and longer
+     * manual timers stay. A manual timer with under 65 minutes
+     * left at upgrade time is cleared once too -- unavoidable
+     * without a marker, and the user asked for auto-blocks off.
+     */
+    private fun clearLegacyStrikeBlocks(prefs: SharedPreferences) {
+        if (prefs.getBoolean("strike_escalation_removed_v32", false)) return
+        val now = System.currentTimeMillis()
+        val editor = prefs.edit()
+        for (key in prefs.all.keys) {
+            if (key.startsWith("strike_")) editor.remove(key)
+        }
+        val kept = BlockTimerStore.getAllBlocked(prefs).filter {
+            it.value == Long.MAX_VALUE || it.value > now + 65L * 60_000L
+        }
+        val encoded = kept.entries.joinToString(";") { "${it.key}=${it.value}" }
+        editor.putString("block_until_map", encoded)
+        editor.putBoolean("strike_escalation_removed_v32", true)
+        editor.apply()
+    }
+
     private fun triggerBlock(
         packageName: String, prefs: SharedPreferences, now: Long,
         suspiciousWord: String? = null
@@ -612,14 +678,12 @@ class BlockAccessibilityService : AccessibilityService() {
             lastNotifiedAt[packageName] = now
             NotificationHelper.showBlockedNotification(
                 this, appLabel(packageName), packageName, suspiciousWord)
-            val strikeKey = "strike_$packageName"
-            val strikes = prefs.getInt(strikeKey, 0) + 1
-            if (strikes >= 3) {
-                BlockTimerStore.setBlockedUntil(prefs, packageName, now + 60L * 60_000L)
-                prefs.edit().putInt(strikeKey, 0).apply()
-            } else {
-                prefs.edit().putInt(strikeKey, strikes).apply()
-            }
+            // NO strike escalation (removed in 3.2 at the user's
+            // order): repeated keyword blocks must never turn into
+            // a timed auto-block of the app. A block is only the
+            // overlay/notification for that moment. The manual
+            // Block Apps timer the user sets themselves is a
+            // separate feature and is untouched.
         }
         if (now - lastOverlayAt < OVERLAY_COOLDOWN_MS && !overlayShowing) {
             // Re-check shortly instead of dropping the block: a static

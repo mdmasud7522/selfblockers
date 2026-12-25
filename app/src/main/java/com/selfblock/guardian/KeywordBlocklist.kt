@@ -150,6 +150,8 @@ object KeywordBlocklist {
         "cucumber", "document", "sussex", "middlesex", "sexton",
         "titanic", "title", "constitution", "scunthorpe", "canal",
         "magic", "magician", "imagine", "essex", "analyst",
+        "password", "passcode", "assistant", "ass subtitle",
+        "subtitle ass", "ass format",
         "analytics", "analogy", "banal", "penal", "cocktail",
         "peacock"
     )
@@ -164,7 +166,13 @@ object KeywordBlocklist {
     }
 
     private fun stripAllowlisted(text: String): String {
-        var t = text
+        // File extensions are not words: "subtitle.ass" (the
+        // Advanced SubStation subtitle format PLAYit lists),
+        // "movie.mp4" etc. must never read as a keyword token.
+        var t = text.replace(
+            Regex("\\.(ass|srt|vtt|sub|mp4|mkv|avi|mov|mp3|jpg|jpeg|png)(?![\\p{L}\\p{N}])"),
+            " ")
+
         for ((first, regex) in ALLOW_REGEX) {
             if (t.contains(first)) t = regex.replace(t, " ")
         }
@@ -344,6 +352,10 @@ object KeywordBlocklist {
 
     /** "p**n" matches "porn", "s*x" matches "sex", "se**" matches "sex". */
     private fun starMatches(masked: String, term: String): Boolean {
+        // At least two real letters: a UI token like "a**" or "s**"
+        // (rating stars, required-field marks) must not wildcard-
+        // match every term starting with that letter.
+        if (masked.count { it.isLetter() } < 2) return false
         if (masked.length < term.length - 1) return false
         val pattern = masked.split('*').joinToString(".*") { Regex.escape(it) }
         return Regex("^$pattern$").matches(term)
@@ -356,7 +368,7 @@ object KeywordBlocklist {
      */
     fun matchedCustomTerm(raw: String?, entries: Collection<String>): String? {
         if (raw.isNullOrBlank() || entries.isEmpty()) return null
-        val text = normalize(raw)
+        val text = stripAllowlisted(normalize(raw))
         val probe = matchedTerm(raw)
         for (entry in entries) {
             val term = normalize(entry.trim())
