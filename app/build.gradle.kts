@@ -30,16 +30,16 @@ if (modelB64Parts.size == 6) {
 
 // Launcher icon: the original green/white shield logo (same artwork as
 // res/drawable/ic_launcher_simple.xml), generated into legacy/round
-// mipmap PNGs at build time. The shield is scaled to 80% around the
+// mipmap PNGs at build time. The shield is scaled to 62% around the
 // centre so the WHOLE logo sits inside round/squircle launcher masks
-// with a clear margin -- previously the full-bleed square artwork was
-// clipped at the sides. Adaptive icon (mipmap-anydpi-v26) uses the
+// with a generous green margin all around, matching the older
+// square icon proportion (80% filled the round mask too much). Adaptive icon (mipmap-anydpi-v26) uses the
 // green background colour + padded vector foreground
-// (res/drawable/ic_launcher_foreground.xml, same 80% geometry).
+// (res/drawable/ic_launcher_foreground.xml, same 62% geometry).
 run {
     fun pt(size: Int, x: Double, y: Double): Pair<Double, Double> {
         val k = size / 108.0
-        return (54.0 + 0.80 * (x - 54.0)) * k to (54.0 + 0.80 * (y - 54.0)) * k
+        return (54.0 + 0.62 * (x - 54.0)) * k to (54.0 + 0.62 * (y - 54.0)) * k
     }
     fun shieldPath(size: Int): Path2D.Double {
         val path = Path2D.Double()
@@ -110,8 +110,8 @@ android {
         applicationId = "com.selfblock.guardian"
         minSdk = 26
         targetSdk = 34
-        versionCode = 20
-        versionName = "2.9"
+        versionCode = 21
+        versionName = "3.0"
     }
 
     signingConfigs {
