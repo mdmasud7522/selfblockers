@@ -11,6 +11,7 @@ class BlockOverlayActivity : Activity() {
 
     companion object {
         const val EXTRA_SUSPICIOUS_WORD = "suspicious_word"
+        const val EXTRA_MATCHED_SNIPPET = "matched_snippet"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -20,8 +21,11 @@ class BlockOverlayActivity : Activity() {
 
         val word = intent?.getStringExtra(EXTRA_SUSPICIOUS_WORD)
         if (!word.isNullOrBlank()) {
+            val snippet = intent?.getStringExtra(EXTRA_MATCHED_SNIPPET)
             findViewById<TextView>(R.id.blockReasonText)?.text =
-                "Suspicious word '$word' blocked by Self Controller."
+                "Suspicious word '$word' blocked by Self Controller." +
+                    (if (snippet.isNullOrBlank()) ""
+                    else "\nMatched in: \"$snippet\"") 
         }
 
         val home = Intent(Intent.ACTION_MAIN)

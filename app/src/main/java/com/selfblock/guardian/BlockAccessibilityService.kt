@@ -6,7 +6,9 @@ import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
+import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 
 class BlockAccessibilityService : AccessibilityService() {
 
@@ -243,31 +245,36 @@ class BlockAccessibilityService : AccessibilityService() {
         //    text here even when the full window tree is huge (Instagram
         //    feed) or the search UI is a separate window -- the old code
         //    relied on the throttled full-tree scan and missed these.
-        val immediate = StringBuilder()
-        event.text?.forEach { immediate.append(it).append(NODE_JOINER) }
+        // STRICT visible-only (3.3): event.text is scanned ONLY for
+        // text the user typed (TYPE_VIEW_TEXT_CHANGED). For every
+        // other event type event.text can carry window titles and
+        // changed-node labels that are not on screen -- that, hidden
+        // nodes and off-screen list items kept blocking PLAYit with
+        // no such word visible. Source node: editable, visible,
+        // on-screen text only; no hintText, no contentDescription.
+        val immediateSegments = mutableListOf<String>()
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+            event.text?.forEach { t ->
+                if (t.isNotBlank()) immediateSegments.add(t.toString())
+            }
+        }
         val source = try { event.source } catch (_: Exception) { null }
         if (source != null) {
             try {
-                // Visible text only. contentDescription / hintText of
-                // arbitrary nodes are non-visible labels (icon names,
-                // hidden menu items, subtitle-format lists like
-                // ".ass") and produced blocks with no such word on
-                // screen (PLAYit 'ass', 3.1). The one exception: the
-                // hint of an editable field is shown on screen.
-                if (!source.isPassword && source.isVisibleToUser) {
-                    source.text?.let { immediate.append(it).append(NODE_JOINER) }
-                    if (source.isEditable) {
-                        source.hintText?.let { immediate.append(it).append(NODE_JOINER) }
+                if (!source.isPassword && source.isEditable &&
+                    isOnScreen(source)) {
+                    source.text?.let {
+                        if (it.isNotBlank()) immediateSegments.add(it.toString())
                     }
                 }
             } catch (_: Exception) {
             } finally { source.recycle() }
         }
-        if (immediate.isNotBlank()) {
-            val term = KeywordBlocklist.matchedTerm(immediate.toString())
-                ?: CustomBlocklist.matchedTerm(prefs, immediate.toString())
+        for (segment in immediateSegments) {
+            val term = KeywordBlocklist.matchedTerm(segment)
+                ?: CustomBlocklist.matchedTerm(prefs, segment)
             if (term != null) {
-                triggerBlock(packageName, prefs, now, term); return
+                triggerBlock(packageName, prefs, now, term, segment); return
             }
         }
 
@@ -297,26 +304,25 @@ class BlockAccessibilityService : AccessibilityService() {
      * Keyboard/SystemUI windows are skipped.
      */
     private fun fullKeywordScan(packageName: String, prefs: SharedPreferences) {
+        // Stale scan guard: never block an app that is no longer
+        // foreground with text collected from a previous screen.
+        if (packageName != lastForegroundPackage) return
         val now = System.currentTimeMillis()
-        val screenText = StringBuilder()
+        val segments = mutableListOf<String>()
         val counter = intArrayOf(0)
         val roots = mutableListOf<AccessibilityNodeInfo>()
         try {
             val wins = try { windows } catch (_: Exception) { null }
             if (!wins.isNullOrEmpty()) {
                 for (w in wins) {
+                    // Only the active/focused APPLICATION window of
+                    // the foreground package. Keyboard, shade, PiP,
+                    // split-screen other app, system windows and
+                    // inactive windows behind are never scanned.
+                    if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION ||
+                        !(w.isActive || w.isFocused)) continue
                     val root = try { w.root } catch (_: Exception) { null } ?: continue
-                    val rp = root.packageName?.toString() ?: ""
-                    val lp = rp.lowercase()
-                    if (rp == "com.android.systemui" || lp.contains("inputmethod") ||
-                        lp.contains("keyboard") || lp.contains("gboard")) {
-                        root.recycle(); continue
-                    }
-                    // Only the foreground app's own windows. The
-                    // windows list also contains apps BEHIND it;
-                    // scanning those attributed another app's text
-                    // to the foreground app (reasonless blocks).
-                    if (rp != packageName) {
+                    if (root.packageName?.toString() != packageName) {
                         root.recycle(); continue
                     }
                     roots.add(root)
@@ -331,24 +337,34 @@ class BlockAccessibilityService : AccessibilityService() {
                     active?.recycle()
                 }
             }
-            // Pass 1: editable / focused / search nodes first, so a search
-            // box is checked before a huge feed eats the node budget.
-            for (root in roots) collectPriorityText(root, screenText, counter)
-            // Pass 2: everything else (titles, captions, suggestions).
-            for (root in roots) collectText(root, screenText, counter)
+            for (root in roots) collectPriorityText(root, segments, counter)
+            for (root in roots) collectText(root, segments, counter)
         } catch (_: Exception) {
         } finally {
             for (r in roots) try { r.recycle() } catch (_: Exception) { }
         }
-        if (screenText.isEmpty()) return
-        // The package name itself is not screen content; scanning
-        // it let a package segment read as a keyword.
-        val combined = screenText.toString()
-        val term = KeywordBlocklist.matchedTerm(combined)
-            ?: CustomBlocklist.matchedTerm(prefs, combined)
-        if (term != null) {
-            triggerBlock(packageName, prefs, now, term)
+        if (packageName != lastForegroundPackage) return
+        // Match per visible node segment, never across nodes, and
+        // remember the exact segment for the overlay/notification
+        // diagnostic (on-device only).
+        for (segment in segments.distinct()) {
+            val term = KeywordBlocklist.matchedTerm(segment)
+                ?: CustomBlocklist.matchedTerm(prefs, segment)
+            if (term != null) {
+                triggerBlock(packageName, prefs, now, term, segment)
+                return
+            }
         }
+    }
+
+    /** Node is visible to user AND its bounds intersect the screen. */
+    private fun isOnScreen(node: AccessibilityNodeInfo): Boolean {
+        if (!node.isVisibleToUser) return false
+        val bounds = Rect()
+        node.getBoundsInScreen(bounds)
+        if (bounds.width() <= 0 || bounds.height() <= 0) return false
+        val dm = resources.displayMetrics
+        return Rect.intersects(bounds, Rect(0, 0, dm.widthPixels, dm.heightPixels))
     }
 
     /**
@@ -428,13 +444,13 @@ class BlockAccessibilityService : AccessibilityService() {
     }
 
     private fun recentsPresentPackages(labels: Map<String, String>): Set<String> {
-        val sb = StringBuilder()
+        val segs = mutableListOf<String>()
         val root = try { rootInActiveWindow } catch (_: Exception) { null }
         if (root != null) {
-            try { collectText(root, sb, intArrayOf(0)) } catch (_: Exception) {
+            try { collectText(root, segs, intArrayOf(0)) } catch (_: Exception) {
             } finally { root.recycle() }
         }
-        val text = sb.toString().lowercase()
+        val text = segs.joinToString(" ").lowercase()
         return labels.filterValues { it.isNotEmpty() && text.contains(it) }.keys
     }
 
@@ -447,7 +463,11 @@ class BlockAccessibilityService : AccessibilityService() {
         event.contentDescription?.let { sb.append(it).append(' ') }
         val root = rootInActiveWindow
         if (root != null) {
-            try { collectText(root, sb, intArrayOf(0)) } catch (_: Exception) {
+            val segs = mutableListOf<String>()
+            try {
+                collectText(root, segs, intArrayOf(0))
+                sb.append(segs.joinToString(" "))
+            } catch (_: Exception) {
             } finally { root.recycle() }
         }
         val text = sb.toString().lowercase()
@@ -523,7 +543,7 @@ class BlockAccessibilityService : AccessibilityService() {
      * suggestion rows) are reached before deep feed subtrees eat the
      * node budget -- depth-first with a 700 cap missed Instagram search.
      */
-    private fun collectText(node: AccessibilityNodeInfo?, out: StringBuilder,
+    private fun collectText(node: AccessibilityNodeInfo?, out: MutableList<String>,
                             counter: IntArray, depth: Int = 0) {
         if (node == null) return
         val queue = java.util.ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
@@ -534,27 +554,19 @@ class BlockAccessibilityService : AccessibilityService() {
         while (queue.isNotEmpty()) {
             val (n, d) = queue.removeFirst()
             try {
-                if (counter[0]++ > MAX_NODES || out.length > MAX_CHARS) {
+                if (counter[0]++ > MAX_NODES || out.size > 400) {
                     if (!isRoot) n.recycle()
                     // Drain/recycle the rest of the queue.
                     while (queue.isNotEmpty()) queue.removeFirst().first.recycle()
                     return
                 }
-                // Visible text only (see immediate scan): hidden /
-                // off-screen nodes and their contentDescription /
-                // hintText labels are not words on the screen.
-                if (!n.isPassword && n.isVisibleToUser) {
+                // STRICT visible-only (3.3): on-screen text nodes
+                // only. No contentDescription, no hintText, no
+                // off-screen/preloaded list items (bounds check),
+                // no hidden/collapsed nodes.
+                if (!n.isPassword && isOnScreen(n)) {
                     val txt = n.text
-                    if (!txt.isNullOrBlank()) {
-                        out.append(txt).append(NODE_JOINER)
-                    } else if (n.isClickable) {
-                        // Icon-only buttons: their label is what the
-                        // user sees announced; keep only for visible
-                        // clickable nodes with no text of their own.
-                        n.contentDescription?.let {
-                            out.append(it).append(NODE_JOINER)
-                        }
-                    }
+                    if (!txt.isNullOrBlank()) out.add(txt.toString())
                 }
                 if (d <= 60) {
                     for (i in 0 until n.childCount) {
@@ -575,7 +587,7 @@ class BlockAccessibilityService : AccessibilityService() {
      * search-like nodes only (the search box and what was typed in it),
      * wherever they sit in the tree.
      */
-    private fun collectPriorityText(node: AccessibilityNodeInfo?, out: StringBuilder,
+    private fun collectPriorityText(node: AccessibilityNodeInfo?, out: MutableList<String>,
                                     counter: IntArray) {
         if (node == null) return
         val queue = java.util.ArrayDeque<AccessibilityNodeInfo>()
@@ -596,10 +608,9 @@ class BlockAccessibilityService : AccessibilityService() {
                     className.contains("edittext") || className.contains("search") ||
                     viewId.contains("search") || viewId.contains("query") ||
                     viewId.contains("input")
-                if (priority && !n.isPassword && n.isVisibleToUser) {
-                    n.text?.let { out.append(it).append(NODE_JOINER) }
-                    if (n.isEditable) {
-                        n.hintText?.let { out.append(it).append(NODE_JOINER) }
+                if (priority && !n.isPassword && isOnScreen(n)) {
+                    n.text?.let {
+                        if (it.isNotBlank()) out.add(it.toString())
                     }
                 }
                 for (i in 0 until n.childCount) {
@@ -619,13 +630,20 @@ class BlockAccessibilityService : AccessibilityService() {
         pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
     } catch (_: Exception) { packageName }
 
-    private fun showOverlay(suspiciousWord: String? = null) {
+    private fun showOverlay(
+        suspiciousWord: String? = null, snippet: String? = null
+    ) {
         if (overlayShowing) return
         overlayShowing = true
         val intent = Intent(this, BlockOverlayActivity::class.java)
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         if (!suspiciousWord.isNullOrBlank()) {
             intent.putExtra(BlockOverlayActivity.EXTRA_SUSPICIOUS_WORD, suspiciousWord)
+        }
+        if (!snippet.isNullOrBlank()) {
+            intent.putExtra(
+                BlockOverlayActivity.EXTRA_MATCHED_SNIPPET,
+                snippet.trim().take(80))
         }
         startActivity(intent)
     }
@@ -671,13 +689,13 @@ class BlockAccessibilityService : AccessibilityService() {
 
     private fun triggerBlock(
         packageName: String, prefs: SharedPreferences, now: Long,
-        suspiciousWord: String? = null
+        suspiciousWord: String? = null, snippet: String? = null
     ) {
         val lastNotified = lastNotifiedAt[packageName] ?: 0L
         if (now - lastNotified > NOTIFY_COOLDOWN_MS) {
             lastNotifiedAt[packageName] = now
             NotificationHelper.showBlockedNotification(
-                this, appLabel(packageName), packageName, suspiciousWord)
+                this, appLabel(packageName), packageName, suspiciousWord, snippet)
             // NO strike escalation (removed in 3.2 at the user's
             // order): repeated keyword blocks must never turn into
             // a timed auto-block of the app. A block is only the
@@ -692,14 +710,14 @@ class BlockAccessibilityService : AccessibilityService() {
                 if (lastForegroundPackage == packageName) {
                     lastOverlayAt = System.currentTimeMillis()
                     performGlobalAction(GLOBAL_ACTION_HOME)
-                    showOverlay(suspiciousWord)
+                    showOverlay(suspiciousWord, snippet)
                 }
             }, OVERLAY_COOLDOWN_MS)
             return
         }
         lastOverlayAt = now
         performGlobalAction(GLOBAL_ACTION_HOME)
-        showOverlay(suspiciousWord)
+        showOverlay(suspiciousWord, snippet)
     }
 
     override fun onInterrupt() {}

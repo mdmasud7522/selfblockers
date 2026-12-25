@@ -165,13 +165,20 @@ object KeywordBlocklist {
         }
     }
 
-    private fun stripAllowlisted(text: String): String {
+    private fun stripAllowlisted(
+        text: String, stripExtensions: Boolean = true
+    ): String {
         // File extensions are not words: "subtitle.ass" (the
         // Advanced SubStation subtitle format PLAYit lists),
-        // "movie.mp4" etc. must never read as a keyword token.
-        var t = text.replace(
-            Regex("\\.(ass|srt|vtt|sub|mp4|mkv|avi|mov|mp3|jpg|jpeg|png)(?![\\p{L}\\p{N}])"),
-            " ")
+        // "movie.mp4", any ".ext" suffix on a filename token must
+        // never read as a keyword. Domain checks run BEFORE this
+        // stripping (stripExtensions=false) so pornhub.com etc.
+        // still match as domains.
+        var t = text
+        if (stripExtensions) {
+            t = t.replace(
+                Regex("\\.[a-z0-9]{2,5}(?![\\p{L}\\p{N}])"), " ")
+        }
 
         for ((first, regex) in ALLOW_REGEX) {
             if (t.contains(first)) t = regex.replace(t, " ")
@@ -294,13 +301,14 @@ object KeywordBlocklist {
      */
     fun matchedTerm(raw: String?): String? {
         if (raw.isNullOrBlank()) return null
-        val text = stripAllowlisted(normalize(raw))
-
-        if (text.contains('.')) {
+        val normalized = normalize(raw)
+        if (normalized.contains('.')) {
+            val domainText = stripAllowlisted(normalized, false)
             for ((domain, regex) in DOMAIN_REGEX) {
-                if (regex.containsMatchIn(text)) return domain
+                if (regex.containsMatchIn(domainText)) return domain
             }
         }
+        val text = stripAllowlisted(normalized)
         for (term in SUBSTRING_ROOTS) {
             if (text.contains(term)) return term
         }
@@ -368,7 +376,9 @@ object KeywordBlocklist {
      */
     fun matchedCustomTerm(raw: String?, entries: Collection<String>): String? {
         if (raw.isNullOrBlank() || entries.isEmpty()) return null
-        val text = stripAllowlisted(normalize(raw))
+        val normalized = normalize(raw)
+        val domainText = stripAllowlisted(normalized, false)
+        val text = stripAllowlisted(normalized)
         val probe = matchedTerm(raw)
         for (entry in entries) {
             val term = normalize(entry.trim())
@@ -388,7 +398,7 @@ object KeywordBlocklist {
                         (if (term.length >= 5) "(?:e?s)?" else "") +
                         "(?![\\p{L}\\p{N}])")
             }
-            if (regex.containsMatchIn(text)) return entry
+            if (regex.containsMatchIn(if (term.contains('.')) domainText else text)) return entry
             // spaced letters: a n a l, a.n.a.l
             if (term.length in 3..8 && term.all { it.isLetter() }) {
                 val spaced = Regex(

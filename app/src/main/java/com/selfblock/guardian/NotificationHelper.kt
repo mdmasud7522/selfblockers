@@ -35,14 +35,17 @@ object NotificationHelper {
      */
     fun showBlockedNotification(
         context: Context, appLabel: String,
-        packageName: String = appLabel, suspiciousWord: String? = null
+        packageName: String = appLabel, suspiciousWord: String? = null,
+        snippet: String? = null
     ) {
         ensureChannel(context, CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_DEFAULT)
         val text = if (suspiciousWord.isNullOrBlank()) {
             "\"$appLabel\" was blocked by Self Controller."
         } else {
             "Suspicious word '$suspiciousWord' — " +
-                "$appLabel blocked by Self Controller."
+                "$appLabel blocked by Self Controller." +
+                (if (snippet.isNullOrBlank()) ""
+                else " Matched in: \"${snippet.trim().take(80)}\"") 
         }
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
