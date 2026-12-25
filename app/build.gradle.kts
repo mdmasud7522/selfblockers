@@ -1,6 +1,8 @@
 import java.util.Base64
 import java.awt.RenderingHints
+import java.awt.Color
 import java.awt.geom.Ellipse2D
+import java.awt.geom.Path2D
 import java.awt.image.BufferedImage
 import javax.imageio.ImageIO
 
@@ -26,34 +28,59 @@ if (modelB64Parts.size == 6) {
     }
 }
 
-// Launcher icon: the supplied SC shield artwork is committed base64
-// (app/icon/launcher_icon.png.b64, 512x512 PNG) and generated into
-// adaptive foreground + legacy/round mipmap PNGs at build time, the
-// same pattern as the signing key and model above.
-val iconB64 = file("icon/launcher_icon.png.b64")
-if (iconB64.exists()) {
-    val iconBytes = Base64.getMimeDecoder().decode(iconB64.readText())
-    val source = ImageIO.read(iconBytes.inputStream())
-    fun scaled(size: Int, round: Boolean): BufferedImage {
-        val img = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
-        val g = img.createGraphics()
-        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
-        g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY)
-        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
-        if (round) g.clip = Ellipse2D.Double(0.0, 0.0, size.toDouble(), size.toDouble())
-        g.drawImage(source, 0, 0, size, size, null)
-        g.dispose()
-        return img
+// Launcher icon: the original green/white shield logo (same artwork as
+// res/drawable/ic_launcher_simple.xml), generated into legacy/round
+// mipmap PNGs at build time. The shield is scaled to 80% around the
+// centre so the WHOLE logo sits inside round/squircle launcher masks
+// with a clear margin -- previously the full-bleed square artwork was
+// clipped at the sides. Adaptive icon (mipmap-anydpi-v26) uses the
+// green background colour + padded vector foreground
+// (res/drawable/ic_launcher_foreground.xml, same 80% geometry).
+run {
+    fun pt(size: Int, x: Double, y: Double): Pair<Double, Double> {
+        val k = size / 108.0
+        return (54.0 + 0.80 * (x - 54.0)) * k to (54.0 + 0.80 * (y - 54.0)) * k
+    }
+    fun shieldPath(size: Int): Path2D.Double {
+        val path = Path2D.Double()
+        var p = pt(size, 54.0, 20.0); path.moveTo(p.first, p.second)
+        p = pt(size, 80.0, 32.0); path.lineTo(p.first, p.second)
+        p = pt(size, 80.0, 56.0); path.lineTo(p.first, p.second)
+        val c1 = pt(size, 80.0, 76.0); val c2 = pt(size, 68.0, 88.0); val e = pt(size, 54.0, 94.0)
+        path.curveTo(c1.first, c1.second, c2.first, c2.second, e.first, e.second)
+        val c3 = pt(size, 40.0, 88.0); val c4 = pt(size, 28.0, 76.0); val e2 = pt(size, 28.0, 56.0)
+        path.curveTo(c3.first, c3.second, c4.first, c4.second, e2.first, e2.second)
+        p = pt(size, 28.0, 32.0); path.lineTo(p.first, p.second)
+        path.closePath()
+        return path
+    }
+    fun checkPath(size: Int): Path2D.Double {
+        val pts = listOf(46.0 to 54.0, 52.0 to 60.0, 64.0 to 46.0, 68.0 to 50.0, 52.0 to 68.0, 42.0 to 58.0)
+        val path = Path2D.Double()
+        pts.forEachIndexed { i, (x, y) ->
+            val p = pt(size, x, y)
+            if (i == 0) path.moveTo(p.first, p.second) else path.lineTo(p.first, p.second)
+        }
+        path.closePath()
+        return path
     }
     fun writeIcon(path: String, size: Int, round: Boolean = false) {
+        val img = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
+        val g = img.createGraphics()
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+        g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY)
+        if (round) g.clip = Ellipse2D.Double(0.0, 0.0, size.toDouble(), size.toDouble())
+        g.color = Color(0x2E, 0x7D, 0x32)
+        g.fillRect(0, 0, size, size)
+        g.color = Color.WHITE
+        g.fill(shieldPath(size))
+        g.color = Color(0x2E, 0x7D, 0x32)
+        g.fill(checkPath(size))
+        g.dispose()
         val out = file(path)
         out.parentFile.mkdirs()
-        ImageIO.write(scaled(size, round), "png", out)
+        ImageIO.write(img, "png", out)
     }
-    // Adaptive icon foreground (108dp at xxxhdpi = 432px); the artwork
-    // already carries generous padding, so the shield stays inside the
-    // circular/squircle mask safe zone.
-    writeIcon("src/main/res/drawable-nodpi/ic_launcher_foreground.png", 432)
     val densities = mapOf(
         "mdpi" to 48, "hdpi" to 72, "xhdpi" to 96,
         "xxhdpi" to 144, "xxxhdpi" to 192
@@ -77,8 +104,8 @@ android {
         applicationId = "com.selfblock.guardian"
         minSdk = 26
         targetSdk = 34
-        versionCode = 18
-        versionName = "2.7"
+        versionCode = 19
+        versionName = "2.8"
     }
 
     signingConfigs {
