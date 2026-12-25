@@ -54,6 +54,8 @@ object KeywordBlocklist {
         "incest story", "hot video leak", "leaked video",
         "mms leaked", "desi mms", "desi porn", "dirty chat",
         "sexting", "cumshot", "creampie", "gangbang", "threesome",
+        "cum", "cock", "ass", "tit", "dick", "penis", "orgasm",
+        "coitus", "erotica",
         "lesbian sex", "gay sex", "bdsm", "dick pic", "pussy",
         "boobs", "tits", "big boobs", "hot girl video",
         "sexy video", "sexy photo", "sexy pic", "hot photo",
@@ -116,45 +118,125 @@ object KeywordBlocklist {
         return t
     }
 
-    // Strong terms: substring match is safe (rarely inside innocent
-    // words). Short ambiguous ones (sex, xxx, anal, milf...) are NOT
-    // here: they need word boundaries so Essex / XXXL do not block.
-    private val STRONG: List<String> by lazy {
-        (DOMAINS + KEYWORDS.filter {
-            it.contains(' ') || it.length >= 5 || it.any { c -> c.code > 127 }
-        } + listOf("porn", "pornhub", "xvideos", "xnxx", "xhamster",
-            "onlyfans", "brazzers", "chaturbate", "stripchat", "hentai",
-            "blowjob", "handjob", "camgirl", "pornography", "sexting",
-            "fapello", "redtube", "youporn", "spankbang", "livejasmin",
-            "motherless", "rule34", "e-hentai", "naked", "erotic",
-            "incest", "fetish", "escort", "cumshot", "creampie",
-            "gangbang", "threesome", "stripper", "prostitute"))
-            .map { normalize(it) }.distinct()
-    }
-
-    // Short/ambiguous terms: word boundaries required.
-    private val BOUNDARY_TERMS: List<String> by lazy {
-        KEYWORDS.filter {
-            !it.contains(' ') && it.length < 5 && it.all { c -> c.code <= 127 }
-        }.map { normalize(it) }.distinct()
-    }
-    private val BOUNDARY: List<Pair<String, Regex>> by lazy {
-        BOUNDARY_TERMS.map { term ->
-            term to Regex(
-                "(?<![\\p{L}\\p{N}])" + Regex.escape(term) + "(?![\\p{L}\\p{N}])")
+    // Innocent words/phrases whose meaning is completely different
+    // even though they contain a blocked fragment (analysis/anal,
+    // sextant/sex, cockpit/cock, assassin/ass, peninsula/penis) or
+    // are plain medical/ordinary terms the user listed (climax,
+    // intercourse, erection, copulation...). These are stripped
+    // from the text before matching, so "analysis" never blocks
+    // but "analysis sex" still blocks on "sex", and "cum laude"
+    // never blocks but a lone "cum" still does.
+    // Regression allow-list (must NOT block): analysis, sextant,
+    // sexagenarian, cum laude, cumulus, cockpit, cockatoo, dicker,
+    // titmouse, assassin, assembly, organism, peninsula,
+    // octogenarian, magnum opus, coitus-free, climax, ejaculate,
+    // intercourse, erection, pubic, nymph, orgasmic,
+    // erection-free, mastication, copulation, class, classic,
+    // grass, pass, hello, shell, cucumber, document, Sussex,
+    // Middlesex, sexton, titanic, title, constitution, Scunthorpe,
+    // canal, magic, Essex, XXXL, চটি জুতা.
+    // Regression block-list (must block): sex, xXx, POrN, po*rn,
+    // p**n, s*x, p.o.r.n, p0rn, s3x, anal, cum, cock, ass, tit,
+    // dick, penis, orgasm, coitus, porn, xxx, nude, hentai, পর্নো,
+    // পর্ণ, sex video, bangla sex, চটি গল্প.
+    private val ALLOWLIST: List<String> = listOf(
+        "analysis", "sextant", "sexagenarian", "cum laude",
+        "cumulus", "cockpit", "cockatoo", "dicker", "titmouse",
+        "assassin", "assembly", "organism", "peninsula",
+        "octogenarian", "magnum opus", "coitus-free", "climax",
+        "ejaculate", "intercourse", "erection", "pubic", "nymph",
+        "orgasmic", "erection-free", "mastication", "copulation",
+        "class", "classic", "grass", "pass", "hello", "shell",
+        "cucumber", "document", "sussex", "middlesex", "sexton",
+        "titanic", "title", "constitution", "scunthorpe", "canal",
+        "magic", "magician", "imagine", "essex", "analyst",
+        "analytics", "analogy", "banal", "penal", "cocktail",
+        "peacock"
+    )
+    private val ALLOW_REGEX: List<Pair<String, Regex>> by lazy {
+        ALLOWLIST.sortedByDescending { it.length }.map { entry ->
+            val parts = normalize(entry).split(Regex("[\\s-]+"))
+            parts.first() to Regex(
+                "(?<![\\p{L}\\p{N}])" +
+                    parts.joinToString("[^\\p{L}\\p{N}]+") { Regex.escape(it) } +
+                    "(?![\\p{L}\\p{N}])")
         }
     }
 
-    // Phrases with flexible separators: "sex-video", "sex_video",
-    // "sex.video", "choti  golpo" all match "sex video" etc.
+    private fun stripAllowlisted(text: String): String {
+        var t = text
+        for ((first, regex) in ALLOW_REGEX) {
+            if (t.contains(first)) t = regex.replace(t, " ")
+        }
+        return t
+    }
+
+    // Unambiguous adult roots: substring match is safe, these do
+    // not occur inside innocent words (porn in pornography /
+    // pornvideo is meant to block). Every other single keyword
+    // needs whole-word boundaries below, so a fragment inside a
+    // longer innocent word never blocks.
+    private val SUBSTRING_ROOTS: List<String> = listOf(
+        "porn", "hentai", "blowjob", "handjob", "cumshot",
+        "creampie", "gangbang", "sexting", "pornhub", "xvideos",
+        "xnxx", "xhamster", "onlyfans", "brazzers", "chaturbate",
+        "stripchat", "fapello", "redtube", "youporn", "spankbang",
+        "livejasmin", "rule34", "e-hentai", "camgirl", "callgirl",
+        "prostitute", "stripper"
+    )
+
+    // Domains need a start boundary so "fling.com" does not match
+    // inside "waffling.com"; "www.pornhub.com" still matches
+    // because a dot before the domain is allowed.
+    private val DOMAIN_REGEX: List<Pair<String, Regex>> by lazy {
+        DOMAINS.map { normalize(it) }.distinct().map { domain ->
+            domain to Regex(
+                "(?<![\\p{L}\\p{N}-])" + Regex.escape(domain) +
+                    "(?![\\p{L}\\p{N}])")
+        }
+    }
+
+    // Bengali single terms: substring, because suffixes attach
+    // directly (যৌনতা, নগ্নতা, পর্নোগ্রাফি). No innocent Bengali
+    // word contains these as a fragment.
+    private val BENGALI_TERMS: List<String> by lazy {
+        KEYWORDS.filter {
+            !it.contains(' ') && it.any { c -> c.code > 127 }
+        }.map { normalize(it) }.distinct()
+    }
+
+    // Phrases with flexible separators and boundaries at both
+    // ends: "sex-video" matches "sex video", but the "sex video"
+    // inside "sussex video" does not. Optional plural at the end
+    // ("sex videos").
     private val PHRASES: List<Pair<String, Regex>> by lazy {
         KEYWORDS.filter { it.contains(' ') }.map { normalize(it) }.distinct()
             .map { phrase ->
                 phrase to Regex(
-                    phrase.split(' ').joinToString("[^\\p{L}\\p{N}]+") {
-                        Regex.escape(it)
-                    })
+                    "(?<![\\p{L}\\p{N}])" +
+                        phrase.split(' ').joinToString("[^\\p{L}\\p{N}]+") {
+                            Regex.escape(it)
+                        } +
+                        "(?:e?s)?(?![\\p{L}\\p{N}])")
             }
+    }
+
+    // All other single keywords: whole word only. "anal" blocks,
+    // "analysis"/"canal" do not; "sex" blocks, "sextant"/
+    // "Sussex" do not; "magi" blocks, "magic" does not. Longer
+    // terms also match their plural (escorts, fetishes).
+    private val WORD_TERMS: List<String> by lazy {
+        KEYWORDS.filter {
+            !it.contains(' ') && it.all { c -> c.code <= 127 }
+        }.map { normalize(it) }.distinct()
+    }
+    private val WORD_REGEX: List<Pair<String, Regex>> by lazy {
+        WORD_TERMS.map { term ->
+            val plural = if (term.length >= 5) "(?:e?s)?" else ""
+            term to Regex(
+                "(?<![\\p{L}\\p{N}])" + Regex.escape(term) + plural +
+                    "(?![\\p{L}\\p{N}])")
+        }
     }
 
     // Spaced/separated single letters: p o r n, p.o.r.n, s e x, x x x.
@@ -172,30 +254,55 @@ object KeywordBlocklist {
             }
     }
 
-    // Words a masked token (po*rn, p**n, s*x, se**) can stand for.
+    // Words a masked/separated token (po*rn, p**n, s*x, p.o.r.n)
+    // can stand for.
     private val MASKABLE: List<String> by lazy {
-        (STRONG.filter { !it.contains(' ') && !it.contains('.') } +
-            BOUNDARY_TERMS).distinct()
+        (WORD_TERMS + SUBSTRING_ROOTS).distinct()
     }
+
+    // Concatenated compounds still block (sexvideo, nudepic,
+    // analvideo, livesex) without reopening fragment matching:
+    // the rest of the token must be a known context word, so
+    // analysis (anal+ysis), sextant (sex+tant), titmouse
+    // (tit+mouse) and magic (magi+c) stay allowed.
+    private val COMPOUND_SUFFIX: List<String> = listOf(
+        "video", "videos", "pic", "pics", "photo", "photos",
+        "clip", "clips", "movie", "movies", "chat", "story",
+        "stories", "cam", "tape", "scene", "site", "golpo",
+        "chobi", "hub", "star", "tube", "service", "show", "live"
+    )
+    private val COMPOUND_PREFIX: List<String> = listOf(
+        "hot", "sexy", "desi", "bangla", "live", "adult", "free"
+    )
 
     /**
      * Returns the matched term (canonical form, for the block
      * notification/overlay), or null if nothing blocked is present.
      * Handles case variations, leetspeak, separator masking
      * (p.o.r.n, p_o_r_n, po*rn), star masking (p**n, s*x) and
-     * Bengali variants (পর্নো / পর্ণ / পর্ন).
+     * Bengali variants (পর্নো / পর্ণ / পর্ন), while innocent words
+     * that merely contain a blocked fragment (analysis, sextant,
+     * cockpit, assassin...) never block.
      */
     fun matchedTerm(raw: String?): String? {
         if (raw.isNullOrBlank()) return null
-        val text = normalize(raw)
+        val text = stripAllowlisted(normalize(raw))
 
-        for (term in STRONG) {
+        if (text.contains('.')) {
+            for ((domain, regex) in DOMAIN_REGEX) {
+                if (regex.containsMatchIn(text)) return domain
+            }
+        }
+        for (term in SUBSTRING_ROOTS) {
+            if (text.contains(term)) return term
+        }
+        for (term in BENGALI_TERMS) {
             if (text.contains(term)) return term
         }
         for ((term, regex) in PHRASES) {
             if (regex.containsMatchIn(text)) return term
         }
-        for ((term, regex) in BOUNDARY) {
+        for ((term, regex) in WORD_REGEX) {
             if (regex.containsMatchIn(text)) return term
         }
         if (text.length <= 600) {
@@ -205,14 +312,22 @@ object KeywordBlocklist {
         }
         // Per-token checks: separators/stars inside a single token.
         // "po*rn" -> core "porn", "p.o.r.n" -> "porn",
-        // "p**n" / "s*x" -> star-wildcard match against maskable words.
+        // "p**n" / "s*x" -> star-wildcard match against maskable
+        // words. The whole token core must equal the term (or a
+        // known compound); a term merely inside a longer token
+        // (anal in analysis) does NOT match.
         for (token in text.split(Regex("\\s+"))) {
             if (token.length < 3) continue
             val core = token.filter { it.isLetterOrDigit() }
             if (core.length >= 3) {
                 for (term in MASKABLE) {
                     if (core == term) return term
-                    if (term.length >= 4 && core.contains(term)) return term
+                    for (suffix in COMPOUND_SUFFIX) {
+                        if (core == term + suffix) return term
+                    }
+                    for (prefix in COMPOUND_PREFIX) {
+                        if (core == prefix + term) return term
+                    }
                 }
             }
             if (token.contains('*')) {
@@ -234,23 +349,53 @@ object KeywordBlocklist {
         return Regex("^$pattern$").matches(term)
     }
 
-    /** Match user-supplied custom entries with the same robustness. */
+    /**
+     * Match user-supplied custom entries with the same robustness
+     * and the same whole-word rule: a custom "anal" blocks "anal"
+     * and "a.n.a.l" but not "analysis".
+     */
     fun matchedCustomTerm(raw: String?, entries: Collection<String>): String? {
         if (raw.isNullOrBlank() || entries.isEmpty()) return null
         val text = normalize(raw)
+        val probe = matchedTerm(raw)
         for (entry in entries) {
             val term = normalize(entry.trim())
             if (term.isEmpty()) continue
-            if (text.contains(term)) return entry
-            // separator-flexible phrase / spaced / masked forms
-            val probe = matchedTerm(raw)
             if (probe != null && normalize(probe) == term) return entry
+            val regex = when {
+                term.contains('.') && !term.contains(' ') -> Regex(
+                    "(?<![\\p{L}\\p{N}-])" + Regex.escape(term) +
+                        "(?![\\p{L}\\p{N}])")
+                term.contains(' ') -> Regex(
+                    "(?<![\\p{L}\\p{N}])" +
+                        term.split(' ').joinToString("[^\\p{L}\\p{N}]+") {
+                            Regex.escape(it)
+                        } + "(?:e?s)?(?![\\p{L}\\p{N}])")
+                else -> Regex(
+                    "(?<![\\p{L}\\p{N}])" + Regex.escape(term) +
+                        (if (term.length >= 5) "(?:e?s)?" else "") +
+                        "(?![\\p{L}\\p{N}])")
+            }
+            if (regex.containsMatchIn(text)) return entry
+            // spaced letters: a n a l, a.n.a.l
+            if (term.length in 3..8 && term.all { it.isLetter() }) {
+                val spaced = Regex(
+                    "(?<![\\p{L}\\p{N}])" +
+                        term.toCharArray().joinToString("[^\\p{L}\\p{N}]{1,3}") {
+                            Regex.escape(it.toString())
+                        } + "(?![\\p{L}\\p{N}])")
+                if (text.length <= 600 && spaced.containsMatchIn(text)) {
+                    return entry
+                }
+            }
             for (token in text.split(Regex("\\s+"))) {
                 val core = token.filter { it.isLetterOrDigit() }
-                if (core == term.filter { it.isLetterOrDigit() } &&
-                    core.length >= 3) return entry
+                if (core.length >= 3 &&
+                    core == term.filter { it.isLetterOrDigit() }) return entry
                 if (token.contains('*') &&
-                    starMatches(token.trim { !it.isLetterOrDigit() && it != '*' }, term)) {
+                    starMatches(
+                        token.trim { !it.isLetterOrDigit() && it != '*' },
+                        term)) {
                     return entry
                 }
             }
