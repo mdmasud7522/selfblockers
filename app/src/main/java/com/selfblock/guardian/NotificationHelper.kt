@@ -19,6 +19,21 @@ object NotificationHelper {
     private const val PERM_CHANNEL_ID = "self_controller_permission_channel"
     private const val PERM_CHANNEL_NAME = "Protection warnings"
 
+    // Scanning status (4.0): permanent lock icon in the status bar
+    // (left notification-icon area, like a speed meter) while image
+    // scanning runs, replacing the old floating overlay icon.
+    // IMPORTANCE_LOW (not MIN, which hides the status icon on some
+    // OEMs), silent, no badge/heads-up, not shown on the lock
+    // screen. New channel id: channel settings stick after creation.
+    private const val SCAN_CHANNEL_ID = "guardian_scanning_status"
+    private const val SCAN_CHANNEL_NAME = "Image scanning status"
+    private const val ID_SCAN_STATUS = 3005
+    // Channels from the screencast era, deleted so they do not
+    // linger in system notification settings.
+    private val OLD_CAPTURE_CHANNELS = listOf(
+        "guardian_capture_min", "guardian_capture",
+        "self_controller_capture_channel")
+
     // One fixed ID per missing permission: re-checking updates the same
     // notification instead of stacking new ones, and fixing the
     // permission cancels it.
@@ -92,8 +107,8 @@ object NotificationHelper {
      * accessibility service. Tapping opens the relevant settings.
      * Warnings are swipe-dismissible (NOT ongoing): swiping one away
      * removes it, and the next periodic check re-posts it only if the
-     * permission is still off. Image scanning itself needs no
-     * notification any more (3.5, accessibility screenshots).
+     * permission is still off. Image scanning shows a permanent status-bar
+     * lock icon while it runs (4.0, see showScanningStatus).
      */
     fun checkPermissionWarnings(context: Context) {
         val prefs = context.getSharedPreferences("guardian_prefs", Context.MODE_PRIVATE)
@@ -119,6 +134,11 @@ object NotificationHelper {
             text = "The app can be uninstalled easily. Tap to open Self Controller.",
             intent = Intent(context, MainActivity::class.java)
         )
+        // Status-bar icon tells the truth about live scanning and
+        // is re-posted here (boot / periodic check / app open) if
+        // it ever went missing while scanning runs.
+        if (ImageScanning.isRunning) showScanningStatus(context)
+        else cancelScanningStatus(context)
         val scanWanted = prefs.getBoolean(
             ImageScanning.KEY_IMAGE_SCAN_ENABLED, true)
         updateWarning(
@@ -128,6 +148,73 @@ object NotificationHelper {
             text = "Keyword blocking still works. Tap to start image scanning.",
             intent = Intent(context, MainActivity::class.java)
         )
+    }
+
+    /**
+     * Post the ongoing scanning status notification: small lock
+     * icon in the status bar, one silent line in the shade
+     * ("Guardian / Image scanning is running"), not
+     * swipe-dismissible while scanning runs, tap opens the app.
+     * If POST_NOTIFICATIONS is denied (Android 13+) this silently
+     * does nothing and scanning itself keeps working; MainActivity
+     * asks for the permission and warns on the tile tap.
+     */
+    fun showScanningStatus(context: Context) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val manager = context.getSystemService(
+                    Context.NOTIFICATION_SERVICE) as NotificationManager
+                for (old in OLD_CAPTURE_CHANNELS) {
+                    try { manager.deleteNotificationChannel(old) }
+                    catch (_: Throwable) { }
+                }
+                if (manager.getNotificationChannel(SCAN_CHANNEL_ID) == null) {
+                    val channel = NotificationChannel(
+                        SCAN_CHANNEL_ID, SCAN_CHANNEL_NAME,
+                        NotificationManager.IMPORTANCE_LOW).apply {
+                        setSound(null, null)
+                        enableVibration(false)
+                        setShowBadge(false)
+                        lockscreenVisibility =
+                            android.app.Notification.VISIBILITY_SECRET
+                    }
+                    manager.createNotificationChannel(channel)
+                }
+            }
+            val intent = Intent(context, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            val pending = PendingIntent.getActivity(
+                context, ID_SCAN_STATUS, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or
+                    PendingIntent.FLAG_IMMUTABLE)
+            val builder = NotificationCompat.Builder(context, SCAN_CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_lock_lock)
+                .setContentTitle("Guardian")
+                .setContentText("Image scanning is running")
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setOngoing(true)
+                .setAutoCancel(false)
+                .setOnlyAlertOnce(true)
+                .setSilent(true)
+                .setShowWhen(false)
+                .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+                .setContentIntent(pending)
+            NotificationManagerCompat.from(context)
+                .notify(ID_SCAN_STATUS, builder.build())
+        } catch (_: SecurityException) {
+            // Notification permission not granted; scanning still runs.
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Scanning stopped: status-bar lock icon goes away. */
+    fun cancelScanningStatus(context: Context) {
+        try {
+            NotificationManagerCompat.from(context).cancel(ID_SCAN_STATUS)
+        } catch (_: Throwable) {
+        }
     }
 
     /** Scanning just started: its warning goes away immediately. */

@@ -152,7 +152,21 @@ class MainActivity : Activity() {
                 return@setOnClickListener
             }
             service.refreshImageScanning()
-            Toast.makeText(this, "Image scanning is ON.", Toast.LENGTH_SHORT).show()
+            if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(
+                    android.Manifest.permission.POST_NOTIFICATIONS) !=
+                    PackageManager.PERMISSION_GRANTED
+            ) {
+                // Scanning still runs; only the status-bar lock
+                // icon needs the notification permission.
+                requestPermissions(
+                    arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),
+                    notificationPermissionRequestCode
+                )
+                Toast.makeText(this, "Image scanning is ON. Allow notifications to see the lock icon in the status bar.", Toast.LENGTH_LONG).show()
+            } else {
+                Toast.makeText(this, "Image scanning is ON.", Toast.LENGTH_SHORT).show()
+            }
             refreshStatusIndicators()
             NotificationHelper.checkPermissionWarnings(this)
             val handler = android.os.Handler(android.os.Looper.getMainLooper())
