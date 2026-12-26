@@ -103,9 +103,16 @@ object KeywordBlocklist {
             .replace("ড়", "ড").replace("ঢ়", "ঢ")
             .replace("য়", "য")
             .replace('ী', 'ি').replace('ূ', 'ু')
+        // Leetspeak ONLY in mostly-letter tokens with 1-2 digit
+        // substitutions (p0rn, s3x). A metadata token like
+        // "455.23mb" must never become letters: the old rule
+        // turned it into "ass.2emb", extension stripping then
+        // left a bare "ass" and PLAYit blocked for a file size.
         t = t.replace(Regex("[^\\s]+")) { m ->
             val tok = m.value
-            if (tok.any { it.isLetter() }) {
+            val letters = tok.count { it.isLetter() }
+            val subs = tok.count { it in "013457@$" }
+            if (letters >= 2 && subs in 1..2 && letters > subs) {
                 tok.map { c ->
                     when (c) {
                         '0' -> 'o'; '1' -> 'i'; '3' -> 'e'; '4' -> 'a'
@@ -138,7 +145,11 @@ object KeywordBlocklist {
     // Regression block-list (must block): sex, xXx, POrN, po*rn,
     // p**n, s*x, p.o.r.n, p0rn, s3x, anal, cum, cock, ass, tit,
     // dick, penis, orgasm, coitus, porn, xxx, nude, hentai, পর্নো,
-    // পর্ণ, sex video, bangla sex, চটি গল্প.
+    // পর্ণ, sex video, bangla sex, চটি গল্প, sex video.mp4.
+    // Regression metadata (must NOT block): 540p | 455.23MB,
+    // 540p | 457MB, 720p | 9.23MB, 360p | 239.83MB,
+    // 5_6183530537072726656.mp4, 02:07:44, 747.92MB,
+    // screen-20261225-181934.mp4, PLAYit, Google.
     private val ALLOWLIST: List<String> = listOf(
         "analysis", "sextant", "sexagenarian", "cum laude",
         "cumulus", "cockpit", "cockatoo", "dicker", "titmouse",
@@ -165,6 +176,47 @@ object KeywordBlocklist {
         }
     }
 
+    // Video/file metadata is never a keyword: quality (540p,
+    // 720p, 4k), sizes (455.23MB, 747.92MB, 9.23MB), durations
+    // (02:07:44), dates, resolutions, percentages and long
+    // numeric filename IDs (5_6183530537072726656.mp4,
+    // screen-20261225-181934.mp4). Visible filename WORDS stay
+    // scannable: "sex video.mp4" still blocks, the ID does not.
+    // "18" / "18+" are kept: they are part of real phrases
+    // ("18+ video", "web series 18").
+    private fun stripMetadata(text: String): String {
+        var t = text
+        t = t.replace(
+            Regex("(?<![\\p{L}\\p{N}])\\d{1,2}:\\d{2}(?::\\d{2})?(?![\\p{L}\\p{N}])"), " ")
+        t = t.replace(
+            Regex("(?<![\\p{L}\\p{N}])\\d{4}[-/]\\d{1,2}[-/]\\d{1,2}(?![\\p{L}\\p{N}])"), " ")
+        t = t.replace(
+            Regex("(?<![\\p{L}\\p{N}])\\d{1,2}[-/]\\d{1,2}[-/]\\d{2,4}(?![\\p{L}\\p{N}])"), " ")
+        t = t.replace(
+            Regex("(?<![\\p{L}\\p{N}])\\d+(?:\\.\\d+)?\\s*(?:kb|mb|gb|tb|bytes?|p|k|%)(?![\\p{L}\\p{N}])"), " ")
+        t = t.replace(
+            Regex("(?<![\\p{L}\\p{N}])\\d+\\s*[x\u00d7]\\s*\\d+(?![\\p{L}\\p{N}])"), " ")
+        // Long digit runs inside filenames/IDs; words around
+        // them stay ("sex-20261225-video" -> "sex video").
+        t = t.replace(Regex("\\d{4,}"), " ")
+        // Mostly-numeric tokens (540p, 457mb, 53%) never match.
+        t = t.replace(Regex("\\S+")) { m ->
+            val tok = m.value
+            if (tok == "18" || tok.startsWith("18+")) {
+                tok
+            } else {
+                val digits = tok.count { it.isDigit() }
+                val letters = tok.count { it.isLetter() }
+                if (digits >= 2 && letters <= 2 && digits >= letters) {
+                    " "
+                } else {
+                    tok
+                }
+            }
+        }
+        return t
+    }
+
     private fun stripAllowlisted(
         text: String, stripExtensions: Boolean = true
     ): String {
@@ -174,7 +226,7 @@ object KeywordBlocklist {
         // never read as a keyword. Domain checks run BEFORE this
         // stripping (stripExtensions=false) so pornhub.com etc.
         // still match as domains.
-        var t = text
+        var t = stripMetadata(text)
         if (stripExtensions) {
             t = t.replace(
                 Regex("\\.[a-z0-9]{2,5}(?![\\p{L}\\p{N}])"), " ")
