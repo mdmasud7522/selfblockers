@@ -34,9 +34,50 @@ object ImageScanning {
     @Volatile var isRunning = false
         private set
 
+    /**
+     * True while the lock icon is temporarily hidden because another
+     * app is using the camera or a permission dialog is showing
+     * (3.8). Some identity-verification flows refuse to open the
+     * camera, or ignore taps, while any overlay is on screen
+     * (obscured-touch protection), so the icon steps aside and comes
+     * back at its saved position afterwards. Scanning itself is not
+     * turned off by this; the service only pauses classification
+     * while the camera is in use, for privacy.
+     */
+    @Volatile var iconSuppressed = false
+        private set
+
     private val stateListeners = mutableSetOf<() -> Unit>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var lockIndicator: ImageView? = null
+    private var restoreIconRunnable: Runnable? = null
+
+    /**
+     * Hide the icon immediately when [suppressed] becomes true;
+     * restore it after a short debounce when it clears, so brief
+     * camera open/close flicker does not make the icon blink.
+     */
+    fun setIconSuppressed(context: Context, suppressed: Boolean) {
+        val app = context.applicationContext
+        mainHandler.post {
+            if (suppressed) {
+                restoreIconRunnable?.let { mainHandler.removeCallbacks(it) }
+                restoreIconRunnable = null
+                if (!iconSuppressed) {
+                    iconSuppressed = true
+                    hideLockIndicator(app)
+                }
+            } else if (iconSuppressed && restoreIconRunnable == null) {
+                val restore = Runnable {
+                    restoreIconRunnable = null
+                    iconSuppressed = false
+                    if (isRunning) showLockIndicator(app)
+                }
+                restoreIconRunnable = restore
+                mainHandler.postDelayed(restore, 500L)
+            }
+        }
+    }
 
     fun addStateListener(listener: () -> Unit) {
         synchronized(stateListeners) { stateListeners.add(listener) }
@@ -47,7 +88,10 @@ object ImageScanning {
     }
 
     fun setRunning(context: Context, value: Boolean) {
-        if (value) showLockIndicator(context) else hideLockIndicator(context)
+        // While suppressed (camera/permission dialog) the icon stays
+        // hidden even though scanning is on; it returns on restore.
+        if (value && !iconSuppressed) showLockIndicator(context)
+        else if (!value) hideLockIndicator(context)
         if (isRunning == value) return
         isRunning = value
         val copy = synchronized(stateListeners) { stateListeners.toList() }

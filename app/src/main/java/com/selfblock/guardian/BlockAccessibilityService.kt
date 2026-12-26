@@ -1,6 +1,8 @@
 package com.selfblock.guardian
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Context
+import android.hardware.camera2.CameraManager
 import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Handler
@@ -115,6 +117,69 @@ class BlockAccessibilityService : AccessibilityService() {
     private var nextScreenshotDelayMs = 2_000L
     @Volatile private var screenshotAccessErrorShown = false
 
+    // --- Lock-icon auto-hide during camera / permission (3.8) ---
+    // Identity-verification flows in websites/apps refuse to open
+    // the camera, or ignore taps, while any overlay is on screen.
+    // So while another app holds a camera, a permission dialog is
+    // foreground, or a camera app is foreground, the scanning lock
+    // icon hides itself and classification pauses (a face/ID being
+    // verified is never screenshot-classified). Scanning stays ON;
+    // the icon returns at its saved draggable position afterwards.
+    // Our own app never opens the camera (accessibility screenshot
+    // is not camera use), so an unavailable camera means another
+    // app is using it.
+    private var cameraManager: CameraManager? = null
+    private val unavailableCameras = mutableSetOf<String>()
+    @Volatile private var cameraInUse = false
+    private val cameraAvailabilityCallback =
+        object : CameraManager.AvailabilityCallback() {
+            override fun onCameraUnavailable(cameraId: String) {
+                synchronized(unavailableCameras) {
+                    unavailableCameras.add(cameraId)
+                    cameraInUse = unavailableCameras.isNotEmpty()
+                }
+                updateIconSuppression()
+            }
+            override fun onCameraAvailable(cameraId: String) {
+                synchronized(unavailableCameras) {
+                    unavailableCameras.remove(cameraId)
+                    cameraInUse = unavailableCameras.isNotEmpty()
+                }
+                updateIconSuppression()
+            }
+        }
+
+    private fun registerCameraWatch() {
+        try {
+            val cm = getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+                ?: return
+            cameraManager = cm
+            cm.registerAvailabilityCallback(cameraAvailabilityCallback, handler)
+        } catch (_: Throwable) {
+            // No callback: the foreground-package check in the scan
+            // loop still hides the icon for camera/permission apps.
+            cameraManager = null
+        }
+    }
+
+    private fun isPermissionOrInstallerPackage(pkg: String): Boolean {
+        val p = pkg.lowercase()
+        return p.contains("permissioncontroller") ||
+            p.contains("packageinstaller")
+    }
+
+    private fun isCameraAppPackage(pkg: String): Boolean =
+        pkg.lowercase().contains("camera")
+
+    /** Recompute whether the lock icon must step aside right now. */
+    private fun updateIconSuppression() {
+        val fg = lastForegroundPackage
+        val suppressed = cameraInUse ||
+            isPermissionOrInstallerPackage(fg) ||
+            isCameraAppPackage(fg)
+        ImageScanning.setIconSuppressed(this, suppressed)
+    }
+
     private val imageScanLoop = object : Runnable {
         override fun run() {
             try { imageScanTick() } catch (_: Throwable) { }
@@ -173,7 +238,13 @@ class BlockAccessibilityService : AccessibilityService() {
     }
 
     private fun imageScanTick() {
+        // Fallback recompute every tick, in case a camera callback or
+        // a foreground event was missed.
+        updateIconSuppression()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        // Camera in use (e.g. identity verification): pause
+        // classification entirely, resume when it is released.
+        if (cameraInUse) return
         if (!ImageScanning.isEnabled(this)) {
             if (ImageScanning.isRunning) ImageScanning.setRunning(this, false)
             return
@@ -189,7 +260,8 @@ class BlockAccessibilityService : AccessibilityService() {
         // Settings or the launcher: no screenshot is even taken.
         val fg = lastForegroundPackage
         if (fg.isEmpty() || fg == packageName || fg == "com.android.systemui" ||
-            fg in SETTINGS_PACKAGES || ExcludedApps.isScanExcluded(this, fg)) return
+            fg in SETTINGS_PACKAGES || ExcludedApps.isScanExcluded(this, fg) ||
+            isPermissionOrInstallerPackage(fg) || isCameraAppPackage(fg)) return
         screenshotInFlight = true
         try {
             takeScreenshot(
@@ -309,6 +381,7 @@ class BlockAccessibilityService : AccessibilityService() {
         screenOffReceiver = receiver
         registerReceiver(receiver, android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF))
         clearLegacyStrikeBlocks(getSharedPreferences("guardian_prefs", MODE_PRIVATE))
+        registerCameraWatch()
         // Scanning preference persists across reboot/service restart:
         // if it was on, it resumes here with no consent dialog.
         refreshImageScanning()
@@ -402,6 +475,9 @@ class BlockAccessibilityService : AccessibilityService() {
             lastForegroundPackage = packageName
             lastScanTime = 0L
             prefs.edit().putString("foreground_package", packageName).apply()
+            // Permission dialog / camera app came or went: hide or
+            // restore the scanning lock icon right away.
+            updateIconSuppression()
         }
 
         if (packageName == this.packageName) return // never scan/prompt ourselves
@@ -928,6 +1004,14 @@ class BlockAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         if (instance === this) instance = null
+        try {
+            cameraManager?.unregisterAvailabilityCallback(cameraAvailabilityCallback)
+        } catch (_: Throwable) { }
+        cameraManager = null
+        synchronized(unavailableCameras) {
+            unavailableCameras.clear()
+            cameraInUse = false
+        }
         ImageScanning.setRunning(this, false)
         screenOffReceiver?.let { try { unregisterReceiver(it) } catch (_: Exception) {} }
         handler.removeCallbacksAndMessages(null)
