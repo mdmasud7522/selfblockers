@@ -19,7 +19,7 @@ object NotificationHelper {
     private const val PERM_CHANNEL_ID = "self_controller_permission_channel"
     private const val PERM_CHANNEL_NAME = "Protection warnings"
 
-    // Scanning status (4.0): permanent lock icon in the status bar
+    // Scanning status (4.0, compacted 4.1 to a single line): permanent lock icon in the status bar
     // (left notification-icon area, like a speed meter) while image
     // scanning runs, replacing the old floating overlay icon.
     // IMPORTANCE_LOW (not MIN, which hides the status icon on some
@@ -191,8 +191,7 @@ object NotificationHelper {
                     PendingIntent.FLAG_IMMUTABLE)
             val builder = NotificationCompat.Builder(context, SCAN_CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_lock_lock)
-                .setContentTitle("Guardian")
-                .setContentText("Image scanning is running")
+                .setContentTitle("Guardian — scanning on")
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .setOngoing(true)
                 .setAutoCancel(false)
