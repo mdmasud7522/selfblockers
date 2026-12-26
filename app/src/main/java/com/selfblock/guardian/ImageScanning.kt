@@ -7,6 +7,8 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
+import android.view.MotionEvent
+import kotlin.math.abs
 import android.view.WindowManager
 import android.widget.ImageView
 
@@ -24,6 +26,8 @@ object ImageScanning {
     const val KEY_IMAGE_SCAN_ENABLED = "image_scan_enabled"
     const val KEY_SCAN_LAST_ERROR = "image_scan_last_error"
     const val KEY_SCAN_LAST_ERROR_AT = "image_scan_last_error_at"
+    private const val KEY_LOCK_X = "scan_lock_icon_x"
+    private const val KEY_LOCK_Y = "scan_lock_icon_y"
 
     /** True only while the accessibility service is connected, the
      *  model is loaded and the screenshot loop is actually running. */
@@ -70,10 +74,12 @@ object ImageScanning {
         } catch (_: Throwable) { }
     }
 
-    // Small lock icon in the top corner while scanning runs: the only
-    // visible sign now that the capture notification is gone. Shown
-    // only when Display-over-other-apps is granted; not touchable, so
-    // it never blocks taps underneath.
+    // Small lock icon while scanning runs: the only visible sign now
+    // that the capture notification is gone. Shown only when
+    // Display-over-other-apps is granted. Draggable (3.7): press and
+    // drag to move it anywhere, release and it stays there; the
+    // position is saved and restored across scanning restarts and
+    // reboots. A plain tap does nothing (no block/unlock action).
     private fun showLockIndicator(context: Context) {
         mainHandler.post {
             try {
@@ -81,24 +87,78 @@ object ImageScanning {
                 if (!Settings.canDrawOverlays(context)) return@post
                 val app = context.applicationContext
                 val wm = app.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-                val size = (28 * app.resources.displayMetrics.density).toInt()
+                val density = app.resources.displayMetrics.density
+                val size = (36 * density).toInt()
                 val view = ImageView(app).apply {
                     setImageResource(android.R.drawable.ic_lock_idle_lock)
-                    setPadding(size / 5, size / 5, size / 5, size / 5)
+                    val pad = (8 * density).toInt()
+                    setPadding(pad, pad, pad, pad)
                 }
                 val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
                     WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                 else @Suppress("DEPRECATION")
                     WindowManager.LayoutParams.TYPE_PHONE
+                val metrics = app.resources.displayMetrics
+                val prefs = app.getSharedPreferences("guardian_prefs", Context.MODE_PRIVATE)
+                // Default: top-end corner, as before. Saved position
+                // wins; clamped so rotation/resolution changes can
+                // never leave it off-screen.
+                val defaultX = metrics.widthPixels - size - (7 * density).toInt()
+                val defaultY = (14 * density).toInt()
+                fun clampX(v: Int) = v.coerceIn(0, maxOf(0, metrics.widthPixels - size))
+                fun clampY(v: Int) = v.coerceIn(0, maxOf(0, metrics.heightPixels - size))
                 val params = WindowManager.LayoutParams(
                     size, size, type,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                     PixelFormat.TRANSLUCENT
                 ).apply {
-                    gravity = Gravity.TOP or Gravity.END
-                    x = size / 4
-                    y = size / 2
+                    gravity = Gravity.TOP or Gravity.START
+                    x = clampX(prefs.getInt(KEY_LOCK_X, defaultX))
+                    y = clampY(prefs.getInt(KEY_LOCK_Y, defaultY))
+                }
+                val touchSlop = (6 * density)
+                var downRawX = 0f
+                var downRawY = 0f
+                var startX = 0
+                var startY = 0
+                var dragging = false
+                view.setOnTouchListener { _, event ->
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            downRawX = event.rawX
+                            downRawY = event.rawY
+                            startX = params.x
+                            startY = params.y
+                            dragging = false
+                            true
+                        }
+                        MotionEvent.ACTION_MOVE -> {
+                            val dx = event.rawX - downRawX
+                            val dy = event.rawY - downRawY
+                            if (!dragging &&
+                                (abs(dx) > touchSlop || abs(dy) > touchSlop)
+                            ) dragging = true
+                            if (dragging) {
+                                params.x = clampX(startX + dx.toInt())
+                                params.y = clampY(startY + dy.toInt())
+                                try { wm.updateViewLayout(view, params) }
+                                catch (_: Throwable) { }
+                            }
+                            true
+                        }
+                        MotionEvent.ACTION_UP,
+                        MotionEvent.ACTION_CANCEL -> {
+                            if (dragging) {
+                                prefs.edit()
+                                    .putInt(KEY_LOCK_X, params.x)
+                                    .putInt(KEY_LOCK_Y, params.y)
+                                    .apply()
+                            }
+                            dragging = false
+                            true
+                        }
+                        else -> false
+                    }
                 }
                 wm.addView(view, params)
                 lockIndicator = view
