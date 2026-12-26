@@ -12,6 +12,7 @@ class BlockOverlayActivity : Activity() {
     companion object {
         const val EXTRA_SUSPICIOUS_WORD = "suspicious_word"
         const val EXTRA_MATCHED_SNIPPET = "matched_snippet"
+        const val EXTRA_BLOCK_REASON = "block_reason"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -19,6 +20,10 @@ class BlockOverlayActivity : Activity() {
         setContentView(R.layout.activity_block_overlay)
         BlockAccessibilityService.overlayShowing = true
 
+        val reason = intent?.getStringExtra(EXTRA_BLOCK_REASON)
+        if (!reason.isNullOrBlank()) {
+            findViewById<TextView>(R.id.blockReasonText)?.text = reason
+        }
         val word = intent?.getStringExtra(EXTRA_SUSPICIOUS_WORD)
         if (!word.isNullOrBlank()) {
             val snippet = intent?.getStringExtra(EXTRA_MATCHED_SNIPPET)

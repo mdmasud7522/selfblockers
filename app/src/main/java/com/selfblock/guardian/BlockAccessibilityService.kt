@@ -9,6 +9,11 @@ import android.view.accessibility.AccessibilityEvent
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import android.graphics.Bitmap
+import android.os.Build
+import android.view.Display
+import android.widget.Toast
+import java.util.concurrent.Executors
 
 class BlockAccessibilityService : AccessibilityService() {
 
@@ -35,6 +40,9 @@ class BlockAccessibilityService : AccessibilityService() {
         // or twice, then stops". Now a prompt that is not showing can
         // always be launched again on the next window event.
         @Volatile var promptShowing = false
+        // Live service instance so the Start scanning tile can turn
+        // image scanning on immediately, with no consent dialog.
+        @Volatile var instance: BlockAccessibilityService? = null
         @Volatile var overlayShowing = false
         private val lastNotifiedAt = mutableMapOf<String, Long>()
         private val lastTimerNotifiedUntil = mutableMapOf<String, Long>()
@@ -95,8 +103,200 @@ class BlockAccessibilityService : AccessibilityService() {
     private var recentsEnteredAt = 0L
     private var inRecents = false
 
+    // --- Image scanning via Accessibility screenshot (3.5) ---
+    // No screencast/MediaProjection: takeScreenshot() needs no
+    // consent dialog, shows no cast icon or capture notification,
+    // and keeps working while the phone screen-records.
+    private val imageExecutor = Executors.newSingleThreadExecutor()
+    @Volatile private var nsfwClassifier: NsfwClassifier? = null
+    @Volatile private var nsfwLoading = false
+    @Volatile private var screenshotInFlight = false
+    private var lastImageBlockAt = 0L
+    private var nextScreenshotDelayMs = 2_000L
+    @Volatile private var screenshotAccessErrorShown = false
+
+    private val imageScanLoop = object : Runnable {
+        override fun run() {
+            try { imageScanTick() } catch (_: Throwable) { }
+            handler.postDelayed(this, nextScreenshotDelayMs)
+        }
+    }
+
+    /** Tile / service-connect entry: (re)start scanning if enabled. */
+    fun refreshImageScanning() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            ImageScanning.recordError(this, "screenshot: Android 11 or newer is required")
+            ImageScanning.setRunning(this, false)
+            return
+        }
+        if (!ImageScanning.isEnabled(this)) {
+            ImageScanning.setRunning(this, false)
+            return
+        }
+        loadNsfwModelAsync()
+        if (nsfwClassifier?.isReady() == true) {
+            ImageScanning.clearError(this)
+            ImageScanning.setRunning(this, true)
+            NotificationHelper.cancelScanningWarning(this)
+        }
+    }
+
+    private fun loadNsfwModelAsync() {
+        if (nsfwClassifier != null || nsfwLoading) return
+        nsfwLoading = true
+        imageExecutor.execute {
+            try {
+                val c = NsfwClassifier(applicationContext)
+                if (c.isReady()) {
+                    nsfwClassifier = c
+                    handler.post { refreshImageScanning() }
+                } else {
+                    val reason = c.loadError ?: "unknown"
+                    ImageScanning.recordError(this, "model: $reason")
+                    handler.post {
+                        ImageScanning.setRunning(this, false)
+                        try {
+                            Toast.makeText(this,
+                                "Image scanning model could not load ($reason).",
+                                Toast.LENGTH_LONG).show()
+                        } catch (_: Throwable) { }
+                        NotificationHelper.checkPermissionWarnings(this)
+                    }
+                }
+            } catch (t: Throwable) {
+                ImageScanning.recordError(this, "model: ${t.javaClass.simpleName}: ${t.message}")
+                handler.post { ImageScanning.setRunning(this, false) }
+            } finally {
+                nsfwLoading = false
+            }
+        }
+    }
+
+    private fun imageScanTick() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        if (!ImageScanning.isEnabled(this)) {
+            if (ImageScanning.isRunning) ImageScanning.setRunning(this, false)
+            return
+        }
+        val model = nsfwClassifier
+        if (model == null || !model.isReady()) {
+            loadNsfwModelAsync()
+            return
+        }
+        if (!ImageScanning.isRunning && !screenshotAccessErrorShown) refreshImageScanning()
+        if (screenshotInFlight || overlayShowing || promptShowing) return
+        // Never scan banking/financial/crypto, our own app, SystemUI,
+        // Settings or the launcher: no screenshot is even taken.
+        val fg = lastForegroundPackage
+        if (fg.isEmpty() || fg == packageName || fg == "com.android.systemui" ||
+            fg in SETTINGS_PACKAGES || ExcludedApps.isScanExcluded(this, fg)) return
+        screenshotInFlight = true
+        try {
+            takeScreenshot(
+                Display.DEFAULT_DISPLAY, imageExecutor,
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(result: ScreenshotResult) {
+                        try { classifyScreenshot(result, model, fg) }
+                        catch (_: Throwable) { }
+                        finally { screenshotInFlight = false }
+                    }
+                    override fun onFailure(errorCode: Int) {
+                        screenshotInFlight = false
+                        // 3 = interval too short: Android rate-limits
+                        // accessibility screenshots, so back off.
+                        // 6 = secure window: skip quietly, next tick
+                        // may be a normal screen again.
+                        nextScreenshotDelayMs =
+                            if (errorCode == 3) 3_500L else 2_000L
+                        if (errorCode == 2 && !screenshotAccessErrorShown) {
+                            // No screenshot capability: the service
+                            // was enabled before this update added
+                            // canTakeScreenshot. Toggling Accessibility
+                            // off/on grants it. Say so once, visibly.
+                            screenshotAccessErrorShown = true
+                            ImageScanning.recordError(this@BlockAccessibilityService,
+                                "screenshot: turn Accessibility off and on once")
+                            handler.post {
+                                ImageScanning.setRunning(
+                                    this@BlockAccessibilityService, false)
+                                try {
+                                    Toast.makeText(this@BlockAccessibilityService,
+                                        "Image scanning: turn Accessibility off and on once.",
+                                        Toast.LENGTH_LONG).show()
+                                } catch (_: Throwable) { }
+                            }
+                        }
+                    }
+                })
+        } catch (_: Throwable) {
+            screenshotInFlight = false
+        }
+    }
+
+    private fun classifyScreenshot(result: ScreenshotResult, model: NsfwClassifier, fg: String) {
+        nextScreenshotDelayMs = 2_000L
+        val hardware = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
+        try {
+            // Hardware bitmaps cannot be read pixel-by-pixel; copy to
+            // a software bitmap first. This also drops any secure
+            // content Android blanked out.
+            val bitmap = hardware?.copy(Bitmap.Config.ARGB_8888, false) ?: return
+            try {
+                if (isMostlyBlack(bitmap)) return
+                val score = model.classifyScreen(bitmap) ?: return
+                val now = System.currentTimeMillis()
+                if (score >= NsfwClassifier.BLOCK_THRESHOLD &&
+                    now - lastImageBlockAt > 10_000L &&
+                    fg == lastForegroundPackage) {
+                    lastImageBlockAt = now
+                    handler.post {
+                        try {
+                            val label = try {
+                                val info = packageManager.getApplicationInfo(fg, 0)
+                                packageManager.getApplicationLabel(info).toString()
+                            } catch (_: Throwable) { fg }
+                            NotificationHelper.showBlockedNotification(
+                                this, label, fg)
+                        } catch (_: Throwable) { }
+                        val intent = Intent(this, BlockOverlayActivity::class.java)
+                        intent.putExtra(BlockOverlayActivity.EXTRA_BLOCK_REASON,
+                            "Adult image blocked by Self Controller.")
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(intent)
+                    }
+                }
+            } finally {
+                bitmap.recycle()
+            }
+        } finally {
+            try { result.hardwareBuffer.close() } catch (_: Throwable) { }
+            try { hardware?.recycle() } catch (_: Throwable) { }
+        }
+    }
+
+    private fun isMostlyBlack(bitmap: Bitmap): Boolean {
+        // Secure/blank frames come back black; classifying them only
+        // wastes battery and can score oddly.
+        var sum = 0L; var count = 0
+        val stepX = (bitmap.width / 16).coerceAtLeast(1)
+        val stepY = (bitmap.height / 16).coerceAtLeast(1)
+        var y = stepY / 2
+        while (y < bitmap.height) {
+            var x = stepX / 2
+            while (x < bitmap.width) {
+                val px = bitmap.getPixel(x, y)
+                sum += ((px shr 16) and 0xFF) + ((px shr 8) and 0xFF) + (px and 0xFF)
+                count++
+                x += stepX
+            }
+            y += stepY
+        }
+        return count == 0 || sum / count < 6
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
+        instance = this
         val receiver = object : android.content.BroadcastReceiver() {
             override fun onReceive(c: android.content.Context?, i: android.content.Intent?) {
                 // Screen off ends every unlock session (App Lock and
@@ -109,6 +309,10 @@ class BlockAccessibilityService : AccessibilityService() {
         screenOffReceiver = receiver
         registerReceiver(receiver, android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF))
         clearLegacyStrikeBlocks(getSharedPreferences("guardian_prefs", MODE_PRIVATE))
+        // Scanning preference persists across reboot/service restart:
+        // if it was on, it resumes here with no consent dialog.
+        refreshImageScanning()
+        handler.postDelayed(imageScanLoop, 2_000L)
         NotificationHelper.checkPermissionWarnings(this)
         handler.postDelayed(permissionCheckLoop, 5 * 60_000L)
     }
@@ -723,8 +927,11 @@ class BlockAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onDestroy() {
+        if (instance === this) instance = null
+        ImageScanning.setRunning(this, false)
         screenOffReceiver?.let { try { unregisterReceiver(it) } catch (_: Exception) {} }
         handler.removeCallbacksAndMessages(null)
+        try { imageExecutor.shutdownNow() } catch (_: Throwable) { }
         super.onDestroy()
     }
 }

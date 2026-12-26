@@ -38,9 +38,9 @@ class PinUnlockActivity : Activity() {
                 }
                 // Legitimate PIN flow is the only way to stop scanning.
                 prefs.edit().remove("pin_hash")
-                    .putBoolean(ScreenCaptureService.KEY_IMAGE_SCAN_ENABLED, false)
+                    .putBoolean(ImageScanning.KEY_IMAGE_SCAN_ENABLED, false)
                     .apply()
-                stopService(Intent(this, ScreenCaptureService::class.java))
+                ImageScanning.setRunning(this, false)
                 startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
                 finish()
             } else {

@@ -92,9 +92,8 @@ object NotificationHelper {
      * accessibility service. Tapping opens the relevant settings.
      * Warnings are swipe-dismissible (NOT ongoing): swiping one away
      * removes it, and the next periodic check re-posts it only if the
-     * permission is still off. The image-scanning foreground-service
-     * notification is the only ongoing one (Android requires it while
-     * screen capture runs).
+     * permission is still off. Image scanning itself needs no
+     * notification any more (3.5, accessibility screenshots).
      */
     fun checkPermissionWarnings(context: Context) {
         val prefs = context.getSharedPreferences("guardian_prefs", Context.MODE_PRIVATE)
@@ -121,10 +120,10 @@ object NotificationHelper {
             intent = Intent(context, MainActivity::class.java)
         )
         val scanWanted = prefs.getBoolean(
-            ScreenCaptureService.KEY_IMAGE_SCAN_ENABLED, true)
+            ImageScanning.KEY_IMAGE_SCAN_ENABLED, true)
         updateWarning(
             context, ID_SCANNING,
-            missing = armed && scanWanted && !ScreenCaptureService.isRunning,
+            missing = armed && scanWanted && !ImageScanning.isRunning,
             title = "Image scanning is not running",
             text = "Keyword blocking still works. Tap to start image scanning.",
             intent = Intent(context, MainActivity::class.java)

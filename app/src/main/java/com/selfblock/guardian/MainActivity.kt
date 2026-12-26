@@ -5,7 +5,6 @@ import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -18,7 +17,6 @@ import java.security.MessageDigest
 
 class MainActivity : Activity() {
 
-    private val screenCaptureRequestCode = 9001
     private val notificationPermissionRequestCode = 9002
     private val appOpenLockRequestCode = 9003
 
@@ -121,22 +119,25 @@ class MainActivity : Activity() {
 
         findViewById<android.view.View>(R.id.imageScanButton).setOnClickListener {
             val scanPrefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
-            if (ScreenCaptureService.isRunning) {
+            if (ImageScanning.isRunning) {
                 // Once scanning is ON it cannot be turned off from here.
                 // The only way to stop it is 'Turn protection off' with
-                // the correct PIN (PinUnlockActivity stops the service).
+                // the correct PIN (PinUnlockActivity turns it off).
                 Toast.makeText(this, "Scanning cannot be turned off. Use 'Turn protection off' with your PIN.", Toast.LENGTH_LONG).show()
                 refreshStatusIndicators()
                 return@setOnClickListener
             }
-            // Toggle ON (or restart after reboot): remember the choice,
-            // then run the existing model check + capture-consent flow.
-            scanPrefs.edit().putBoolean(ScreenCaptureService.KEY_IMAGE_SCAN_ENABLED, true)
-                .remove(ScreenCaptureService.KEY_SCAN_LAST_ERROR)
-                .remove(ScreenCaptureService.KEY_SCAN_LAST_ERROR_AT)
+            // Toggle ON (3.5): no screencast consent any more.
+            // Scanning runs from the accessibility service via
+            // takeScreenshot(); turning it on is instant.
+            scanPrefs.edit().putBoolean(ImageScanning.KEY_IMAGE_SCAN_ENABLED, true)
+                .remove(ImageScanning.KEY_SCAN_LAST_ERROR)
+                .remove(ImageScanning.KEY_SCAN_LAST_ERROR_AT)
                 .apply()
-            // Plain stream check: openFd() throws for compressed
-            // assets and wrongly reported the model as missing.
+            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) {
+                Toast.makeText(this, "Image scanning needs Android 11 or newer. Keyword blocking still works.", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
             val hasModel = try {
                 assets.open("nsfw_model.tflite").use { it.read() >= 0 }
             } catch (_: Exception) { false }
@@ -144,19 +145,19 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "Image scanning model is not installed yet. Keyword blocking still works.", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
-            try {
-                val projectionManager =
-                    getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                startActivityForResult(
-                    projectionManager.createScreenCaptureIntent(), screenCaptureRequestCode
-                )
-            } catch (e: Exception) {
-                Toast.makeText(
-                    this,
-                    "Image scanning could not start: ${e.javaClass.simpleName}: ${e.message}",
-                    Toast.LENGTH_LONG
-                ).show()
+            val service = BlockAccessibilityService.instance
+            if (service == null) {
+                Toast.makeText(this, "Turn Accessibility on first, then tap Start scanning.", Toast.LENGTH_LONG).show()
+                refreshStatusIndicators()
+                return@setOnClickListener
             }
+            service.refreshImageScanning()
+            Toast.makeText(this, "Image scanning is ON.", Toast.LENGTH_SHORT).show()
+            refreshStatusIndicators()
+            NotificationHelper.checkPermissionWarnings(this)
+            val handler = android.os.Handler(android.os.Looper.getMainLooper())
+            handler.postDelayed({ if (!isFinishing) refreshStatusIndicators() }, 900L)
+            handler.postDelayed({ if (!isFinishing) refreshStatusIndicators() }, 2500L)
         }
 
         findViewById<android.view.View>(R.id.streakButton).setOnClickListener {
@@ -206,34 +207,7 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == screenCaptureRequestCode && resultCode == RESULT_OK && data != null) {
-            val serviceIntent = Intent(this, ScreenCaptureService::class.java)
-            serviceIntent.putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, resultCode)
-            serviceIntent.putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
-            try {
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                    startForegroundService(serviceIntent)
-                } else {
-                    startService(serviceIntent)
-                }
-                Toast.makeText(this, "Starting image scanning...", Toast.LENGTH_SHORT).show()
-            } catch (e: Throwable) {
-                Toast.makeText(
-                    this,
-                    "Image scanning could not start: ${e.javaClass.simpleName}: ${e.message}",
-                    Toast.LENGTH_LONG
-                ).show()
-            }
-            refreshStatusIndicators()
-            NotificationHelper.checkPermissionWarnings(this)
-            val handler = android.os.Handler(android.os.Looper.getMainLooper())
-            handler.postDelayed({ if (!isFinishing) refreshStatusIndicators() }, 900L)
-            handler.postDelayed({ if (!isFinishing) refreshStatusIndicators() }, 2500L)
-        } else if (requestCode == screenCaptureRequestCode) {
-            // Consent declined: scanning stays off, keyword blocking unaffected.
-            Toast.makeText(this, "Image scanning not started.", Toast.LENGTH_SHORT).show()
-            refreshStatusIndicators()
-        } else if (requestCode == appOpenLockRequestCode) {
+        if (requestCode == appOpenLockRequestCode) {
             lockPromptShowing = false
             if (resultCode != RESULT_OK) {
                 exitAfterLockCancel = true
@@ -256,7 +230,7 @@ class MainActivity : Activity() {
         }
 
         LockSessionService.start(this)
-        ScreenCaptureService.addStateListener(scanStateListener)
+        ImageScanning.addStateListener(scanStateListener)
         if (DeviceOwnerHelper.isDeviceOwner(this)) {
             DeviceOwnerHelper.lockDownUninstall(this)
         }
@@ -264,7 +238,7 @@ class MainActivity : Activity() {
         refreshStatusIndicators()
         NotificationHelper.checkPermissionWarnings(this)
         // Scanning/admin/accessibility state can settle a moment after
-        // returning from Settings or starting the capture service;
+        // returning from Settings or starting scanning;
         // refresh again so the tile dot actually turns green.
         val handler = android.os.Handler(android.os.Looper.getMainLooper())
         handler.postDelayed({ if (!isFinishing) refreshStatusIndicators() }, 900L)
@@ -273,10 +247,10 @@ class MainActivity : Activity() {
         // Show it once here too, in case the service toast was
         // suppressed or the process was killed before it showed.
         handler.postDelayed({
-            if (!isFinishing && !ScreenCaptureService.isRunning) {
+            if (!isFinishing && !ImageScanning.isRunning) {
                 val prefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
-                val err = prefs.getString(ScreenCaptureService.KEY_SCAN_LAST_ERROR, null)
-                val at = prefs.getLong(ScreenCaptureService.KEY_SCAN_LAST_ERROR_AT, 0L)
+                val err = prefs.getString(ImageScanning.KEY_SCAN_LAST_ERROR, null)
+                val at = prefs.getLong(ImageScanning.KEY_SCAN_LAST_ERROR_AT, 0L)
                 if (!err.isNullOrEmpty() &&
                     System.currentTimeMillis() - at in 0..120_000L) {
                     Toast.makeText(
@@ -285,8 +259,8 @@ class MainActivity : Activity() {
                         Toast.LENGTH_LONG
                     ).show()
                     prefs.edit()
-                        .remove(ScreenCaptureService.KEY_SCAN_LAST_ERROR)
-                        .remove(ScreenCaptureService.KEY_SCAN_LAST_ERROR_AT)
+                        .remove(ImageScanning.KEY_SCAN_LAST_ERROR)
+                        .remove(ImageScanning.KEY_SCAN_LAST_ERROR_AT)
                         .apply()
                 }
             }
@@ -294,7 +268,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
-        ScreenCaptureService.removeStateListener(scanStateListener)
+        ImageScanning.removeStateListener(scanStateListener)
         super.onPause()
     }
 
@@ -323,21 +297,21 @@ class MainActivity : Activity() {
         val adminOn = dpm.isAdminActive(ComponentName(this, MyDeviceAdminReceiver::class.java))
         applyStatus(adminButton, R.id.adminToggleDot, adminOn, isLockedDown("admin"))
         val scanEnabled = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
-            .getBoolean(ScreenCaptureService.KEY_IMAGE_SCAN_ENABLED, true)
-        val scanOn = scanEnabled && ScreenCaptureService.isRunning
+            .getBoolean(ImageScanning.KEY_IMAGE_SCAN_ENABLED, true)
+        val scanOn = scanEnabled && ImageScanning.isRunning
         val scanTile = findViewById<android.view.View>(R.id.imageScanButton)
         applyStatus(scanTile, R.id.imageScanToggleDot, scanOn, scanOn)
         // Once ON the tile is disabled like the other locked core
         // tiles: it cannot be tapped to stop scanning. Only the
         // PIN 'Turn protection off' flow stops it, which also
-        // re-enables this tile. If the system kills projection,
+        // re-enables this tile. If Accessibility stops,
         // scanOn goes false and the tile is tappable again.
         scanTile.isEnabled = !scanOn
         scanTile.isClickable = !scanOn
         // Tile always reads "Start scanning" (screenshot); it never
         // offers to stop. Green only while the service truly runs, so
         // if the system kills projection the dot goes red and tapping
-        // restarts the consent flow.
+        // restarts scanning.
         findViewById<TextView>(R.id.imageScanTitle).text = "Start"
         findViewById<TextView>(R.id.imageScanSubtitle).text = when {
             scanOn -> "scanning: on"
