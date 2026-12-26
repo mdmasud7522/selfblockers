@@ -52,6 +52,35 @@ object ImageScanning {
     private var lockIndicator: ImageView? = null
     private var restoreIconRunnable: Runnable? = null
 
+    // Accessibility-service context that hosts the lock icon (3.9).
+    // TYPE_ACCESSIBILITY_OVERLAY windows may only be added by an
+    // accessibility service; they are trusted overlays, so Chrome's
+    // site-permission flow (which refuses to even ask while an
+    // ordinary TYPE_APPLICATION_OVERLAY window exists: "Close any
+    // bubbles or overlays from other apps") does not treat the icon
+    // as an untrusted overlay. They also need no
+    // SYSTEM_ALERT_WINDOW permission. If adding one ever fails we
+    // fall back to the old application overlay.
+    @Volatile private var overlayHost: Context? = null
+    private var indicatorWindowType = 0
+    private var indicatorWindowManager: WindowManager? = null
+
+    fun registerOverlayHost(context: Context) {
+        overlayHost = context
+        mainHandler.post {
+            if (!isRunning || iconSuppressed) return@post
+            if (lockIndicator != null &&
+                indicatorWindowType !=
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) {
+                // Icon is up as an untrusted overlay (shown before
+                // the service connected): recreate it as a trusted
+                // accessibility overlay.
+                hideLockIndicator(context)
+            }
+            showLockIndicator(context)
+        }
+    }
+
     /**
      * Hide the icon immediately when [suppressed] becomes true;
      * restore it after a short debounce when it clears, so brief
@@ -128,9 +157,10 @@ object ImageScanning {
         mainHandler.post {
             try {
                 if (lockIndicator != null) return@post
-                if (!Settings.canDrawOverlays(context)) return@post
                 val app = context.applicationContext
-                val wm = app.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+                val host = overlayHost ?: context
+                var wm = host.getSystemService(Context.WINDOW_SERVICE)
+                    as WindowManager
                 val density = app.resources.displayMetrics.density
                 val size = (36 * density).toInt()
                 val view = ImageView(app).apply {
@@ -138,10 +168,11 @@ object ImageScanning {
                     val pad = (8 * density).toInt()
                     setPadding(pad, pad, pad, pad)
                 }
-                val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                else @Suppress("DEPRECATION")
-                    WindowManager.LayoutParams.TYPE_PHONE
+                val fallbackType =
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                    else @Suppress("DEPRECATION")
+                        WindowManager.LayoutParams.TYPE_PHONE
                 val metrics = app.resources.displayMetrics
                 val prefs = app.getSharedPreferences("guardian_prefs", Context.MODE_PRIVATE)
                 // Default: top-end corner, as before. Saved position
@@ -151,7 +182,7 @@ object ImageScanning {
                 val defaultY = (14 * density).toInt()
                 fun clampX(v: Int) = v.coerceIn(0, maxOf(0, metrics.widthPixels - size))
                 fun clampY(v: Int) = v.coerceIn(0, maxOf(0, metrics.heightPixels - size))
-                val params = WindowManager.LayoutParams(
+                fun makeParams(type: Int) = WindowManager.LayoutParams(
                     size, size, type,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                     PixelFormat.TRANSLUCENT
@@ -160,6 +191,8 @@ object ImageScanning {
                     x = clampX(prefs.getInt(KEY_LOCK_X, defaultX))
                     y = clampY(prefs.getInt(KEY_LOCK_Y, defaultY))
                 }
+                var params = makeParams(
+                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
                 val touchSlop = (6 * density)
                 var downRawX = 0f
                 var downRawY = 0f
@@ -204,7 +237,22 @@ object ImageScanning {
                         else -> false
                     }
                 }
-                wm.addView(view, params)
+                try {
+                    wm.addView(view, params)
+                    indicatorWindowType =
+                        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+                } catch (_: Throwable) {
+                    // Not an accessibility-service context (or OEM
+                    // refusal): fall back to the ordinary overlay,
+                    // which needs Display-over-other-apps.
+                    if (!Settings.canDrawOverlays(context)) return@post
+                    wm = app.getSystemService(Context.WINDOW_SERVICE)
+                        as WindowManager
+                    params = makeParams(fallbackType)
+                    wm.addView(view, params)
+                    indicatorWindowType = fallbackType
+                }
+                indicatorWindowManager = wm
                 lockIndicator = view
             } catch (_: Throwable) { }
         }
@@ -215,8 +263,10 @@ object ImageScanning {
             try {
                 val view = lockIndicator ?: return@post
                 lockIndicator = null
-                val wm = context.applicationContext
+                indicatorWindowType = 0
+                val wm = indicatorWindowManager ?: context.applicationContext
                     .getSystemService(Context.WINDOW_SERVICE) as WindowManager
+                indicatorWindowManager = null
                 wm.removeView(view)
             } catch (_: Throwable) { }
         }

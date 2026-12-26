@@ -171,10 +171,58 @@ class BlockAccessibilityService : AccessibilityService() {
     private fun isCameraAppPackage(pkg: String): Boolean =
         pkg.lowercase().contains("camera")
 
+    // --- In-app site-permission dialogs (3.9) ---
+    // Chrome shows its OWN site-permission dialog (foreground stays
+    // Chrome, camera not yet opened), so neither the camera callback
+    // nor the permissioncontroller check above ever fires -- and
+    // Chrome refuses to even ask while an overlay exists: "This site
+    // can't ask for your permission. Close any bubbles or overlays
+    // from other apps. Then, try again." (user video, online-
+    // camera.com). The lock icon is now a trusted accessibility
+    // overlay, which should not trigger that refusal; as a second
+    // layer, when visible dialog text like that appears we hide the
+    // icon at once so "Try again" / Allow works, and restore it
+    // shortly after the dialog text is gone. Strong dialog phrases
+    // only, so an ordinary page mentioning a camera never hides it.
+    @Volatile private var permissionDialogVisible = false
+    @Volatile private var permissionDialogSeenAt = 0L
+
+    private fun isPermissionDialogText(raw: String): Boolean {
+        val t = raw.lowercase()
+        if (t.contains("can't ask for your permission") ||
+            t.contains("can’t ask for your permission") ||
+            t.contains("close any bubbles or overlays") ||
+            t.contains("allow while visiting the site") ||
+            t.contains("wants to use your camera") ||
+            t.contains("wants to use your microphone") ||
+            t.contains("wants to know your location") ||
+            t.contains("আপনার ক্যামেরা ব্যবহার করতে চায়") ||
+            t.contains("ক্যামেরা ব্যবহারের অনুমতি") ||
+            t.contains("অনুমতি চাইতে পারছে না")) return true
+        return t.contains("wants to") &&
+            (t.contains("camera") || t.contains("microphone")) &&
+            (t.contains("allow") || t.contains("permission"))
+    }
+
+    /** Feed visible segments here; returns true if dialog seen. */
+    private fun notePermissionDialogText(segments: List<String>): Boolean {
+        val seen = segments.any { isPermissionDialogText(it) } ||
+            isPermissionDialogText(segments.joinToString(" "))
+        if (seen) {
+            permissionDialogSeenAt = System.currentTimeMillis()
+            if (!permissionDialogVisible) {
+                permissionDialogVisible = true
+                updateIconSuppression()
+            }
+        }
+        return seen
+    }
+
     /** Recompute whether the lock icon must step aside right now. */
     private fun updateIconSuppression() {
         val fg = lastForegroundPackage
         val suppressed = cameraInUse ||
+            permissionDialogVisible ||
             isPermissionOrInstallerPackage(fg) ||
             isCameraAppPackage(fg)
         ImageScanning.setIconSuppressed(this, suppressed)
@@ -240,6 +288,15 @@ class BlockAccessibilityService : AccessibilityService() {
     private fun imageScanTick() {
         // Fallback recompute every tick, in case a camera callback or
         // a foreground event was missed.
+        if (permissionDialogVisible &&
+            System.currentTimeMillis() - permissionDialogSeenAt > 1_000L) {
+            // Dialog may be gone with no further events: re-read the
+            // visible text; restore only if it really disappeared.
+            val segs = collectVisibleSegments(lastForegroundPackage)
+            if (!notePermissionDialogText(segs)) {
+                permissionDialogVisible = false
+            }
+        }
         updateIconSuppression()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         // Camera in use (e.g. identity verification): pause
@@ -382,6 +439,7 @@ class BlockAccessibilityService : AccessibilityService() {
         registerReceiver(receiver, android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF))
         clearLegacyStrikeBlocks(getSharedPreferences("guardian_prefs", MODE_PRIVATE))
         registerCameraWatch()
+        ImageScanning.registerOverlayHost(this)
         // Scanning preference persists across reboot/service restart:
         // if it was on, it resumes here with no consent dialog.
         refreshImageScanning()
@@ -550,6 +608,11 @@ class BlockAccessibilityService : AccessibilityService() {
             } catch (_: Exception) {
             } finally { source.recycle() }
         }
+        // Site-permission dialog appearing (Chrome's own dialog):
+        // hide the lock icon immediately, before any keyword scan.
+        event.text?.let { texts ->
+            notePermissionDialogText(texts.map { it.toString() })
+        }
         for (segment in immediateSegments) {
             val term = KeywordBlocklist.matchedTerm(segment)
                 ?: CustomBlocklist.matchedTerm(prefs, segment)
@@ -588,6 +651,26 @@ class BlockAccessibilityService : AccessibilityService() {
         // foreground with text collected from a previous screen.
         if (packageName != lastForegroundPackage) return
         val now = System.currentTimeMillis()
+        val segments = collectVisibleSegments(packageName)
+        if (packageName != lastForegroundPackage) return
+        // Permission dialog on screen: step the lock icon aside so
+        // Allow / Try again is not refused for an overlay.
+        notePermissionDialogText(segments)
+        // Match per visible node segment, never across nodes, and
+        // remember the exact segment for the overlay/notification
+        // diagnostic (on-device only).
+        for (segment in segments.distinct()) {
+            val term = KeywordBlocklist.matchedTerm(segment)
+                ?: CustomBlocklist.matchedTerm(prefs, segment)
+            if (term != null) {
+                triggerBlock(packageName, prefs, now, term, segment)
+                return
+            }
+        }
+    }
+
+    /** Visible text segments of the foreground app's active window. */
+    private fun collectVisibleSegments(packageName: String): List<String> {
         val segments = mutableListOf<String>()
         val counter = intArrayOf(0)
         val roots = mutableListOf<AccessibilityNodeInfo>()
@@ -623,18 +706,7 @@ class BlockAccessibilityService : AccessibilityService() {
         } finally {
             for (r in roots) try { r.recycle() } catch (_: Exception) { }
         }
-        if (packageName != lastForegroundPackage) return
-        // Match per visible node segment, never across nodes, and
-        // remember the exact segment for the overlay/notification
-        // diagnostic (on-device only).
-        for (segment in segments.distinct()) {
-            val term = KeywordBlocklist.matchedTerm(segment)
-                ?: CustomBlocklist.matchedTerm(prefs, segment)
-            if (term != null) {
-                triggerBlock(packageName, prefs, now, term, segment)
-                return
-            }
-        }
+        return segments
     }
 
     /** Node is visible to user AND its bounds intersect the screen. */
