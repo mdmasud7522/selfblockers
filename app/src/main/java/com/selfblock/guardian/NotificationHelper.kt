@@ -22,17 +22,26 @@ object NotificationHelper {
     // Scanning status (4.0, compacted 4.1 to a single line): permanent lock icon in the status bar
     // (left notification-icon area, like a speed meter) while image
     // scanning runs, replacing the old floating overlay icon.
-    // IMPORTANCE_LOW (not MIN, which hides the status icon on some
-    // OEMs), silent, no badge/heads-up, not shown on the lock
-    // screen. New channel id: channel settings stick after creation.
-    private const val SCAN_CHANNEL_ID = "guardian_scanning_status"
+    // IMPORTANCE_DEFAULT (4.2): the old IMPORTANCE_LOW channel put
+    // this under the shade's separate "Silent" heading, away from
+    // other ongoing notifications like a speed meter. DEFAULT
+    // keeps it in the main list beside them, while the channel
+    // itself has no sound/vibration and the notification is
+    // silent + onlyAlertOnce, so it does not ring or buzz; it may
+    // peek briefly the first time scanning is turned on.
+    // No badge, not shown on the lock screen. New channel id:
+    // channel settings stick after creation.
+    private const val SCAN_CHANNEL_ID = "guardian_scanning_status_main"
     private const val SCAN_CHANNEL_NAME = "Image scanning status"
     private const val ID_SCAN_STATUS = 3005
     // Channels from the screencast era, deleted so they do not
     // linger in system notification settings.
     private val OLD_CAPTURE_CHANNELS = listOf(
         "guardian_capture_min", "guardian_capture",
-        "self_controller_capture_channel")
+        "self_controller_capture_channel",
+        // 4.0/4.1 low-importance channel (Silent section), replaced
+        // by the DEFAULT channel above.
+        "guardian_scanning_status")
 
     // One fixed ID per missing permission: re-checking updates the same
     // notification instead of stacking new ones, and fixing the
@@ -152,8 +161,8 @@ object NotificationHelper {
 
     /**
      * Post the ongoing scanning status notification: small lock
-     * icon in the status bar, one silent line in the shade
-     * ("Guardian / Image scanning is running"), not
+     * icon in the status bar, one silent line in the main shade
+     * list ("Guardian — scanning on"), not
      * swipe-dismissible while scanning runs, tap opens the app.
      * If POST_NOTIFICATIONS is denied (Android 13+) this silently
      * does nothing and scanning itself keeps working; MainActivity
@@ -171,7 +180,7 @@ object NotificationHelper {
                 if (manager.getNotificationChannel(SCAN_CHANNEL_ID) == null) {
                     val channel = NotificationChannel(
                         SCAN_CHANNEL_ID, SCAN_CHANNEL_NAME,
-                        NotificationManager.IMPORTANCE_LOW).apply {
+                        NotificationManager.IMPORTANCE_DEFAULT).apply {
                         setSound(null, null)
                         enableVibration(false)
                         setShowBadge(false)
@@ -192,7 +201,7 @@ object NotificationHelper {
             val builder = NotificationCompat.Builder(context, SCAN_CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_lock_lock)
                 .setContentTitle("Guardian — scanning on")
-                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setOngoing(true)
                 .setAutoCancel(false)
                 .setOnlyAlertOnce(true)
