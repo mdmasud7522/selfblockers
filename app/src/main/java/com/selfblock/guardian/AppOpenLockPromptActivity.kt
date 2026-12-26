@@ -30,6 +30,7 @@ class AppOpenLockPromptActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppOpenLock.promptShowing = true
         setContentView(R.layout.activity_app_open_lock_prompt)
 
         val prefs = getSharedPreferences(AppOpenLock.PREFS, MODE_PRIVATE)
@@ -82,6 +83,7 @@ class AppOpenLockPromptActivity : FragmentActivity() {
     }
 
     override fun onDestroy() {
+        AppOpenLock.promptShowing = false
         biometricPrompt?.cancelAuthentication()
         super.onDestroy()
     }
@@ -117,6 +119,7 @@ class AppOpenLockPromptActivity : FragmentActivity() {
     private fun succeed() {
         if (succeeded) return
         succeeded = true
+        AppOpenLock.promptShowing = false
         biometricPrompt?.cancelAuthentication()
         AppOpenLock.markVerified()
         LockSessionService.start(this)
@@ -126,6 +129,12 @@ class AppOpenLockPromptActivity : FragmentActivity() {
 
     override fun onBackPressed() {
         if (isFinishing) return
+        // Back must not reveal the inner screen underneath, and the
+        // brief resume of that screen as this prompt finishes must
+        // not relaunch the prompt (loop). Suppression clears when
+        // the app fully backgrounds; reopening prompts again.
+        AppOpenLock.suppressPromptUntilBackground = true
+        AppOpenLock.promptShowing = false
         biometricPrompt?.cancelAuthentication()
         setResult(Activity.RESULT_CANCELED)
         val homeIntent = Intent(Intent.ACTION_MAIN)

@@ -27,6 +27,20 @@ object AppOpenLock {
     @Volatile
     var backgroundedAt: Long = 0L
 
+    /** True while AppOpenLockPromptActivity is on screen (no stacking). */
+    @Volatile
+    var promptShowing: Boolean = false
+
+    /**
+     * Set when the user cancels the prompt with Back (sent Home).
+     * The inner activity underneath resumes briefly as the prompt
+     * finishes; without this, enforcement would relaunch the prompt
+     * in a loop. Cleared when the whole app has gone to background,
+     * so reopening from Recents/launcher prompts again.
+     */
+    @Volatile
+    var suppressPromptUntilBackground: Boolean = false
+
     fun isVerifiedNow(): Boolean = verifiedThisSession
 
     fun isConfigured(context: Context): Boolean {

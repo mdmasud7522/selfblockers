@@ -34,14 +34,57 @@ class SelfControllerApp : Application() {
                     // Recents swipe-away (LockSessionService) or
                     // screen-off.
                     AppOpenLock.onBackgrounded()
+                    // Prompt-cancel suppression ends once the app is
+                    // fully backgrounded; next open prompts again.
+                    AppOpenLock.suppressPromptUntilBackground = false
                 }
             }
 
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
-            override fun onActivityResumed(activity: Activity) {}
+            override fun onActivityResumed(activity: Activity) {
+                enforceAppOpenLock(activity)
+            }
             override fun onActivityPaused(activity: Activity) {}
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
             override fun onActivityDestroyed(activity: Activity) {}
         })
+    }
+
+    /**
+     * App Open Lock enforcement for EVERY own-app screen, not just
+     * MainActivity (which keeps its own startActivityForResult flow).
+     * Before this, sitting on an inner screen (App Lock setup, Block
+     * Apps, Streak, Custom Block, App Open Lock setup...) while the
+     * screen turned off returned straight inside after unlocking the
+     * phone, with no App Open Lock password -- lock/timer could be
+     * changed freely. Now any inner screen resuming with an expired
+     * session (screen off / task removed) prompts first; unlocking
+     * returns to that same inner screen.
+     *
+     * Exempt: the prompt itself, the PIN protection-off screen (it
+     * demands the PIN itself), the block overlay and the other-app
+     * App Lock prompt (not own-app content), and MainActivity (own
+     * flow). No App Open Lock configured yet -> no prompt, so first
+     * setup is never blocked. Session still valid (normal in-app
+     * navigation, returning from Settings/permission flows) -> no
+     * re-prompt.
+     */
+    private fun enforceAppOpenLock(activity: Activity) {
+        if (activity.isFinishing) return
+        when (activity) {
+            is MainActivity,
+            is AppOpenLockPromptActivity,
+            is PinUnlockActivity,
+            is BlockOverlayActivity,
+            is AppLockPromptActivity -> return
+        }
+        if (AppOpenLock.promptShowing ||
+            AppOpenLock.suppressPromptUntilBackground) return
+        if (!AppOpenLock.isConfigured(activity)) return
+        if (AppOpenLock.isVerifiedNow()) return
+        AppOpenLock.promptShowing = true
+        activity.startActivity(
+            android.content.Intent(activity, AppOpenLockPromptActivity::class.java)
+        )
     }
 }
