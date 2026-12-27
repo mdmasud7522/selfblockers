@@ -55,6 +55,9 @@ object KeywordBlocklist {
         "mms leaked", "desi mms", "desi porn", "dirty chat",
         "sexting", "cumshot", "creampie", "gangbang", "threesome",
         "cum", "cock", "ass", "tit", "dick", "penis", "orgasm",
+        "fuck", "fucking", "fucker", "motherfucker", "fucked",
+        "bitch", "whore", "slut", "dildo", "masturbate",
+        "masturbation", "deepthroat", "pussies", "bastard",
         "coitus", "erotica",
         "lesbian sex", "gay sex", "bdsm", "dick pic", "pussy",
         "boobs", "tits", "big boobs", "hot girl video",
@@ -66,7 +69,8 @@ object KeywordBlocklist {
         "bangla choti", "bangla sex", "bangla porn", "desi sex",
         "nengta", "nangta", "lengta", "ulongo", "ulanga",
         "choda", "chudi", "chudachudi", "chudachudir",
-        "boda", "laura", "dhon", "putki", "magi", "khanki",
+        "boda", "bhoda", "voda", "gud", "laura", "dhon", "putki", "magi", "khanki",
+        "bal", "hoga", "nunu", "chudir", "magi choda",
         "jouno", "jounota", "oshil", "oshlil", "nil chobi",
         "jouno video", "jouno golpo", "sex golpo", "adult golpo",
         "hot golpo", "leak video", "mms leak", "viral mms",
@@ -82,6 +86,7 @@ object KeywordBlocklist {
         "নগ্ন ছবি", "নগ্ন ভিডিও", "লিক ভিডিও", "এমএমএস লিক",
         "চুদাচুদি", "চোদা", "চুদা", "ভোদা", "ল্যাওড়া",
         "ধোন", "পুটকি", "মাগি", "খানকি", "বেশ্যা", "পতিতা",
+        "চুদি", "চুদির", "খানকির", "মাগির",
         "ধর্ষণের ভিডিও", "রেপ ভিডিও", "হট ভিডিও", "হট ছবি",
         "স্তনের ছবি", "স্তনের ভিডিও", "যোনির ছবি", "লিঙ্গের ছবি"
     )
@@ -108,7 +113,12 @@ object KeywordBlocklist {
         // "455.23mb" must never become letters: the old rule
         // turned it into "ass.2emb", extension stripping then
         // left a bare "ass" and PLAYit blocked for a file size.
-        t = t.replace(Regex("[^\\s]+")) { m ->
+        // Per alphanumeric chunk, not per whitespace token:
+        // "cortex-a55" as one token has 7 letters and 2 subs, so
+        // 55->ss manufactured "cortex-ass" from a CPU spec.
+        // Chunk "a55" has a single letter and never converts;
+        // "p0rn"/"s3x" chunks still do.
+        t = t.replace(Regex("[\\p{L}\\p{N}@$]+")) { m ->
             val tok = m.value
             val letters = tok.count { it.isLetter() }
             val subs = tok.count { it in "013457@$" }
@@ -149,7 +159,11 @@ object KeywordBlocklist {
     // Regression metadata (must NOT block): 540p | 455.23MB,
     // 540p | 457MB, 720p | 9.23MB, 360p | 239.83MB,
     // 5_6183530537072726656.mp4, 02:07:44, 747.92MB,
-    // screen-20261225-181934.mp4, PLAYit, Google.
+    // screen-20261225-181934.mp4, PLAYit, Google,
+    // Octa-core (2x2.2 GHz Cortex-A76 & 6x2.0 GHz Cortex-A55),
+    // গুদাম, বালক, বালিশ, বালি.
+    // Regression block additions: fuck, fucking, গুদ, ভুদা,
+    // ভোদা, বাল, চুদি, visible পর্ন line.
     private val ALLOWLIST: List<String> = listOf(
         "analysis", "sextant", "sexagenarian", "cum laude",
         "cumulus", "cockpit", "cockatoo", "dicker", "titmouse",
@@ -196,6 +210,12 @@ object KeywordBlocklist {
             Regex("(?<![\\p{L}\\p{N}])\\d+(?:\\.\\d+)?\\s*(?:kb|mb|gb|tb|bytes?|p|k|%)(?![\\p{L}\\p{N}])"), " ")
         t = t.replace(
             Regex("(?<![\\p{L}\\p{N}])\\d+\\s*[x\u00d7]\\s*\\d+(?![\\p{L}\\p{N}])"), " ")
+        // Hardware model/spec codes are never keywords:
+        // Cortex-A55, Cortex-A76, 2.2 GHz, Octa-core specs.
+        t = t.replace(
+            Regex("(?<![\\p{L}\\p{N}])[a-z]\\d{2,4}(?![\\p{L}\\p{N}])"), " ")
+        t = t.replace(
+            Regex("(?<![\\p{L}\\p{N}])\\d+(?:\\.\\d+)?\\s*(?:ghz|mhz|khz|hz|mah|mp|nm)(?![\\p{L}\\p{N}])"), " ")
         // Long digit runs inside filenames/IDs; words around
         // them stay ("sex-20261225-video" -> "sex video").
         t = t.replace(Regex("\\d{4,}"), " ")
@@ -270,6 +290,25 @@ object KeywordBlocklist {
         KEYWORDS.filter {
             !it.contains(' ') && it.any { c -> c.code > 127 }
         }.map { normalize(it) }.distinct()
+            .filter { it !in BENGALI_WHOLE_WORDS }
+    }
+
+    // Short Bengali terms that must match WHOLE WORD only:
+    // substring matching would block innocent words (গুদ inside
+    // গুদাম = warehouse, বাল inside বালক/বালিশ/বালি, হোগা,
+    // নুনু, ভুদা/ভোদা spelling variants of the same word).
+    // Suffix forms listed explicitly where common (গুদে, বালের).
+    private val BENGALI_WHOLE_WORDS: List<String> = listOf(
+        "গুদ", "গুদে", "গুদের", "বাল", "বালের", "ভুদা", "ভোদা",
+        "ভুদার", "ভোদার", "হোগা", "হোগায়", "নুনু", "চোদা",
+        "চোদার", "ল্যাওড়া", "লেওড়া"
+    ).map { normalize(it) }.distinct()
+    private val BENGALI_WHOLE_REGEX: List<Pair<String, Regex>> by lazy {
+        BENGALI_WHOLE_WORDS.map { term ->
+            term to Regex(
+                "(?<![\p{L}\p{N}])" + Regex.escape(term) +
+                    "(?![\p{L}\p{N}])")
+        }
     }
 
     // Phrases with flexible separators and boundaries at both
@@ -366,6 +405,9 @@ object KeywordBlocklist {
         }
         for (term in BENGALI_TERMS) {
             if (text.contains(term)) return term
+        }
+        for ((term, regex) in BENGALI_WHOLE_REGEX) {
+            if (regex.containsMatchIn(text)) return term
         }
         for ((term, regex) in PHRASES) {
             if (regex.containsMatchIn(text)) return term

@@ -833,7 +833,16 @@ class BlockAccessibilityService : AccessibilityService() {
                 // no hidden/collapsed nodes.
                 if (!n.isPassword && isOnScreen(n)) {
                     val txt = n.text
-                    if (!txt.isNullOrBlank()) out.add(txt.toString())
+                    if (!txt.isNullOrBlank()) {
+                        // Judge ONLY the portion of this node that
+                        // is actually on screen. A long Telegram
+                        // message bubble taller than the screen
+                        // used to be scanned top-to-bottom, so a
+                        // word above/below the visible part (not
+                        // shown to the user) still blocked.
+                        val visible = visiblePortion(n, txt.toString())
+                        if (visible.isNotBlank()) out.add(visible)
+                    }
                 }
                 if (d <= 60) {
                     for (i in 0 until n.childCount) {
@@ -847,6 +856,41 @@ class BlockAccessibilityService : AccessibilityService() {
                 isRoot = false
             }
         }
+    }
+
+    /**
+     * Clip a text node's text to the part inside the screen.
+     * Fully on-screen nodes return their whole text. For a node
+     * extending above/below the screen (long message bubble),
+     * select only the lines whose share of the node height falls
+     * inside the screen; a single wrapped paragraph is clipped
+     * by character proportion instead.
+     */
+    private fun visiblePortion(node: AccessibilityNodeInfo, text: String): String {
+        val bounds = Rect()
+        node.getBoundsInScreen(bounds)
+        val screenH = resources.displayMetrics.heightPixels
+        if (bounds.height() <= 0 || screenH <= 0) return text
+        if (bounds.top >= 0 && bounds.bottom <= screenH) return text
+        val topFrac = ((0 - bounds.top).toFloat() / bounds.height())
+            .coerceIn(0f, 1f)
+        val bottomFrac = ((screenH - bounds.top).toFloat() / bounds.height())
+            .coerceIn(0f, 1f)
+        if (bottomFrac <= topFrac) return ""
+        val lines = text.split("\n")
+        if (lines.size >= 3) {
+            val start = (topFrac * lines.size).toInt()
+                .coerceIn(0, lines.size - 1)
+            val end = kotlin.math.ceil(bottomFrac * lines.size).toInt()
+                .coerceIn(start + 1, lines.size)
+            return lines.subList(start, end).joinToString("\n")
+        }
+        if (text.length < 120) return text
+        val start = (topFrac * text.length).toInt()
+            .coerceIn(0, text.length - 1)
+        val end = kotlin.math.ceil(bottomFrac * text.length).toInt()
+            .coerceIn(start + 1, text.length)
+        return text.substring(start, end)
     }
 
     /**
