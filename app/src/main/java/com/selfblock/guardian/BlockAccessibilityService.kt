@@ -743,6 +743,28 @@ class BlockAccessibilityService : AccessibilityService() {
             text.contains("self controller")
         if (!mentionsSelf) return false
 
+        // Display over other apps detail page for this app (4.4),
+        // guarded like the Accessibility toggle and Device Admin
+        // pages: while armed and the overlay permission is GRANTED,
+        // this page is where it would be turned off, so bounce out;
+        // the PIN "Turn protection off" route is the way out. If the
+        // permission is NOT granted yet, allow the page so it can be
+        // turned ON (legitimate setup, like Accessibility on). The
+        // detail-page toggle wording is required, so the app LIST
+        // page (which also names Self Controller) is not blocked,
+        // and another app's detail page never mentions self.
+        val overlayDetailPage =
+            (text.contains("allow display over other apps") ||
+                text.contains("allow this app to display on top") ||
+                text.contains("অন্য অ্যাপের উপরে দেখানোর অনুমতি")) &&
+            (text.contains("display over other apps") ||
+                text.contains("অন্য অ্যাপের উপরে"))
+        if (overlayDetailPage) {
+            return try {
+                android.provider.Settings.canDrawOverlays(this)
+            } catch (_: Exception) { false }
+        }
+
         // Legitimate setup must work even if the PIN was set first.
         // Activation screens mention this app (and often its package
         // name), which the old "package name on screen = block" rule
