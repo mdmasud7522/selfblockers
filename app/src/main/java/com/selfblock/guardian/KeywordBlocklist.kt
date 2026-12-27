@@ -71,15 +71,15 @@ object KeywordBlocklist {
         "choda", "chudi", "chudachudi", "chudachudir",
         "boda", "bhoda", "voda", "gud", "laura", "dhon", "putki", "magi", "khanki",
         "hoga", "chudir", "magi choda",
-        "jouno", "jounota", "oshil", "oshlil", "nil chobi",
+        "nil chobi",
         "jouno video", "jouno golpo", "sex golpo", "adult golpo",
         "hot golpo", "leak video", "mms leak", "viral mms",
         // Bengali script. NOTE: bare "চটি" is NOT listed (sandals);
         // only adult-context compounds. Bare medical/news words
         // (লিঙ্গ, যোনি, স্তন, ধর্ষণ) are only in explicit phrases.
-        "অশ্লীল", "নগ্ন", "উলঙ্গ", "ন্যাংটা", "লেংটা",
-        "পর্ন", "পর্নো", "পর্ণ", "পর্ণো", "সেক্স", "যৌন",
-        "যৌনতা", "যৌন ভিডিও", "যৌন মিলন", "যৌন গল্প",
+        "নগ্ন", "উলঙ্গ", "ন্যাংটা", "লেংটা",
+        "পর্ন", "পর্নো", "পর্ণ", "পর্ণো", "সেক্স",
+        "যৌন ভিডিও", "যৌন মিলন", "যৌন গল্প",
         "চটি গল্প", "চটি ভিডিও", "চটি ছবি", "বাংলা চটি",
         "সেক্স ভিডিও", "সেক্স চ্যাট", "সেক্স গল্প", "সেক্স ছবি",
         "নীল ছবি", "এডাল্ট ভিডিও", "এডাল্ট ছবি",
@@ -383,16 +383,120 @@ object KeywordBlocklist {
         "hot", "sexy", "desi", "bangla", "live", "adult", "free"
     )
 
+    // Moral/discussion tier (v4.6): words that appear in religious,
+    // moral, news and educational writing about obscenity itself
+    // (e.g. "অপ্রয়োজনীয় অশ্লীলতা দূর করার মাধ্যমে ঘরে বরকত
+    // ফিরিয়ে আনা" in an Islamic article blocked the whole page).
+    // These do NOT block alone in page text. They block only when
+    // typed into search/input, or when the same sentence carries
+    // adult-seeking context ("অশ্লীল ভিডিও দেখুন"). This is a
+    // context rule, not meaning understanding: the app is offline
+    // and cannot read a sentence like an AI.
+    // Regression allow: অশ্লীলতা দূর করা..., ব্যভিচার হারাম,
+    // জিনা থেকে বাঁচুন, যৌন শিক্ষা, পর্ন দেখা হারাম ছেড়ে দাও.
+    // Regression block: typed অশ্লীল, অশ্লীল ভিডিও দেখুন,
+    // পর্ন ভিডিও ডাউনলোড, fuck, গুদ. Allow: গুদাম.
+    private val MORAL_TERMS: List<String> = listOf(
+        "অশ্লীল", "অশ্লীলতা", "অশ্লীলতার", "অশ্লীলতায়",
+        "ব্যভিচার", "ব্যভিচারের", "জিনা", "জিনার",
+        "পাপাচার", "পাপাচারের", "লজ্জাস্থান", "লজ্জাস্থানের",
+        "যৌন", "যৌনতা", "যৌনতার",
+        "oshlil", "oshil", "jouno", "jounota", "zina",
+        "beybichar", "papachar",
+        "obscenity", "vulgarity", "adultery", "fornication",
+        "immoral", "immorality", "lewdness", "indecency"
+    ).map { normalize(it) }.distinct()
+    private val MORAL_REGEX: List<Pair<String, Regex>> by lazy {
+        MORAL_TERMS.sortedByDescending { it.length }.map { term ->
+            term to Regex(
+                "(?<![\\p{L}\\p{M}\\p{N}])" + Regex.escape(term) +
+                    "(?![\\p{L}\\p{M}\\p{N}])")
+        }
+    }
+
+    // Adult-seeking context in the same sentence turns a moral
+    // word into a block, and overrides any anti/negation wording.
+    private val ADULT_CONTEXT_BN: List<String> = listOf(
+        "ভিডিও", "ছবি", "ফটো", "দেখুন", "দেখো", "ডাউনলোড",
+        "লিংক", "লিঙ্ক", "ওয়েবসাইট", "সাইট", "গল্প", "ক্লিপ",
+        "মুভি", "চ্যাট", "লাইভ"
+    ).map { normalize(it) }
+    private val ADULT_CONTEXT_EN: Regex = Regex(
+        "(?<![\\p{L}\\p{N}])(?:video|videos|photo|photos|pic|pics|" +
+            "download|watch|link|site|website|online|clip|movie|" +
+            "film|golpo|chobi|live|free|hd)(?![\\p{L}\\p{N}])")
+
+    private fun hasAdultContext(sentence: String): Boolean =
+        ADULT_CONTEXT_EN.containsMatchIn(sentence) ||
+            ADULT_CONTEXT_BN.any { sentence.contains(it) }
+
+    // Anti/negation wording: the sentence speaks AGAINST the thing
+    // (হারাম, দূর করা, বর্জন, ছেড়ে দাও, quit, avoid...).
+    private val ANTI_BN: List<String> = listOf(
+        "হারাম", "দূর", "বর্জন", "ত্যাগ", "ছেড়ে", "ছাড়",
+        "নিষেধ", "নিষিদ্ধ", "বাঁচ", "বিরত", "পরিহার", "গুনাহ"
+    ).map { normalize(it) }
+    private val ANTI_EN: Regex = Regex(
+        "(?<![\\p{L}\\p{N}])(?:quit|avoid|stop|prevent|haram|" +
+            "forbidden|sin)(?![\\p{L}\\p{N}])")
+
+    private fun hasAntiContext(sentence: String): Boolean =
+        ANTI_EN.containsMatchIn(sentence) ||
+            ANTI_BN.any { sentence.contains(it) }
+
+    private fun sentenceAround(text: String, start: Int, end: Int): String {
+        var from = start
+        while (from > 0 && text[from - 1] !in "।.!?\n") from--
+        var to = end
+        while (to < text.length && text[to] !in "।.!?\n") to++
+        return text.substring(from, to)
+    }
+
+    /**
+     * Suppress পর্ন/porn occurrences inside a clearly anti sentence
+     * with no adult-seeking context ("পর্ন দেখা হারাম, ছেড়ে দাও"
+     * is moral advice, not seeking). Only the porn word itself is
+     * removed; any other explicit word in the sentence still
+     * blocks, and domains were already checked before this.
+     * "পর্ন ভিডিও ডাউনলোড" has adult context, so it still blocks.
+     */
+    private fun stripAntiContextPorn(text: String): String {
+        if (!text.contains("পর্ন") && !text.contains("porn")) return text
+        return text.split(Regex("(?<=[।.!?\\n])")).joinToString("") { part ->
+            if (hasAntiContext(part) && !hasAdultContext(part)) {
+                part.replace("পর্নো", " ").replace("পর্ন", " ")
+                    .replace(Regex("porn\\w*"), " ")
+            } else part
+        }
+    }
+
+    /** Moral-tier hit, gated by typed input / adult context. */
+    private fun matchedMoralTerm(text: String, typed: Boolean): String? {
+        for ((term, regex) in MORAL_REGEX) {
+            for (m in regex.findAll(text)) {
+                if (typed) return term
+                val sentence = sentenceAround(text, m.range.first, m.range.last + 1)
+                if (hasAdultContext(sentence) && !hasAntiContext(sentence)) return term
+                // Moral/discussion use: keep scanning other
+                // occurrences and other terms.
+            }
+        }
+        return null
+    }
+
     /**
      * Returns the matched term (canonical form, for the block
      * notification/overlay), or null if nothing blocked is present.
+     * [typed] is true for text the user typed into search/input,
+     * false for visible page text; moral/discussion words block
+     * typed input but not a page that merely discusses them.
      * Handles case variations, leetspeak, separator masking
      * (p.o.r.n, p_o_r_n, po*rn), star masking (p**n, s*x) and
      * Bengali variants (পর্নো / পর্ণ / পর্ন), while innocent words
      * that merely contain a blocked fragment (analysis, sextant,
      * cockpit, assassin...) never block.
      */
-    fun matchedTerm(raw: String?): String? {
+    fun matchedTerm(raw: String?, typed: Boolean = false): String? {
         if (raw.isNullOrBlank()) return null
         val normalized = normalize(raw)
         if (normalized.contains('.')) {
@@ -401,7 +505,7 @@ object KeywordBlocklist {
                 if (regex.containsMatchIn(domainText)) return domain
             }
         }
-        val text = stripAllowlisted(normalized)
+        val text = stripAntiContextPorn(stripAllowlisted(normalized))
         for (term in SUBSTRING_ROOTS) {
             if (text.contains(term)) return term
         }
@@ -422,6 +526,7 @@ object KeywordBlocklist {
                 if (regex.containsMatchIn(text)) return term
             }
         }
+        matchedMoralTerm(text, typed)?.let { return it }
         // Per-token checks: separators/stars inside a single token.
         // "po*rn" -> core "porn", "p.o.r.n" -> "porn",
         // "p**n" / "s*x" -> star-wildcard match against maskable

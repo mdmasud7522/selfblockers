@@ -532,7 +532,9 @@ class BlockAccessibilityService : AccessibilityService() {
             } finally { source.recycle() }
         }
         for (segment in immediateSegments) {
-            val term = KeywordBlocklist.matchedTerm(segment)
+            // Typed/input text: moral words block here even though
+            // the same word in page text (full scan below) does not.
+            val term = KeywordBlocklist.matchedTerm(segment, typed = true)
                 ?: CustomBlocklist.matchedTerm(prefs, segment)
             if (term != null) {
                 triggerBlock(packageName, prefs, now, term, segment); return
