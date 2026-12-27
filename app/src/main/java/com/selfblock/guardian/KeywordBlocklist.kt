@@ -70,7 +70,7 @@ object KeywordBlocklist {
         "nengta", "nangta", "lengta", "ulongo", "ulanga",
         "choda", "chudi", "chudachudi", "chudachudir",
         "boda", "bhoda", "voda", "gud", "laura", "dhon", "putki", "magi", "khanki",
-        "bal", "hoga", "nunu", "chudir", "magi choda",
+        "hoga", "chudir", "magi choda",
         "jouno", "jounota", "oshil", "oshlil", "nil chobi",
         "jouno video", "jouno golpo", "sex golpo", "adult golpo",
         "hot golpo", "leak video", "mms leak", "viral mms",
@@ -163,7 +163,9 @@ object KeywordBlocklist {
     // Octa-core (2x2.2 GHz Cortex-A76 & 6x2.0 GHz Cortex-A55),
     // গুদাম, বালক, বালিশ, বালি.
     // Regression block additions: fuck, fucking, গুদ, ভুদা,
-    // ভোদা, বাল, চুদি, visible পর্ন line.
+    // ভোদা, চুদি, visible পর্ন line. Light joking words
+    // friends use in group chat (বাল, নুনু, bal, nunu) are
+    // deliberately NOT blocked (user, 2026-12-27).
     private val ALLOWLIST: List<String> = listOf(
         "analysis", "sextant", "sexagenarian", "cum laude",
         "cumulus", "cockpit", "cockatoo", "dicker", "titmouse",
@@ -297,17 +299,17 @@ object KeywordBlocklist {
     // substring matching would block innocent words (গুদ inside
     // গুদাম = warehouse, বাল inside বালক/বালিশ/বালি, হোগা,
     // নুনু, ভুদা/ভোদা spelling variants of the same word).
-    // Suffix forms listed explicitly where common (গুদে, বালের).
+    // Suffix forms listed explicitly where common (গুদে).
     private val BENGALI_WHOLE_WORDS: List<String> = listOf(
-        "গুদ", "গুদে", "গুদের", "বাল", "বালের", "ভুদা", "ভোদা",
-        "ভুদার", "ভোদার", "হোগা", "হোগায়", "নুনু", "চোদা",
+        "গুদ", "গুদে", "গুদের", "ভুদা", "ভোদা",
+        "ভুদার", "ভোদার", "হোগা", "হোগায়", "চোদা",
         "চোদার", "ল্যাওড়া", "লেওড়া"
     ).map { normalize(it) }.distinct()
     private val BENGALI_WHOLE_REGEX: List<Pair<String, Regex>> by lazy {
         BENGALI_WHOLE_WORDS.map { term ->
             term to Regex(
-                "(?<![\p{L}\p{N}])" + Regex.escape(term) +
-                    "(?![\p{L}\p{N}])")
+                "(?<![\\p{L}\\p{M}\\p{N}])" + Regex.escape(term) +
+                    "(?![\\p{L}\\p{M}\\p{N}])")
         }
     }
 
