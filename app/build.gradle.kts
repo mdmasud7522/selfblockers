@@ -14,13 +14,15 @@ if (!fixedKeystore.exists() && fixedKeystoreB64.exists()) {
     fixedKeystore.writeBytes(Base64.getMimeDecoder().decode(fixedKeystoreB64.readText()))
 }
 
-// NSFW model: committed base64 (split parts) and decoded into assets at
-// build time, so image scanning ships with a real model in the APK.
-val modelB64Parts = (file("src/main/assets").listFiles { f ->
-    f.name.startsWith("nsfw_model.tflite.b64.part")
+// NSFW model (4.8: GantMan/nsfw_model MobileNetV2 5-class):
+// committed base64 split parts under app/model/ (outside assets,
+// so the base64 itself is not packaged), decoded into assets at
+// build time so image scanning ships with a real model in the APK.
+val modelB64Parts = (file("model").listFiles { f ->
+    f.name.startsWith("nsfw5_model.tflite.b64.part")
 }?.sortedBy { it.name } ?: emptyList())
-val modelFile = file("src/main/assets/nsfw_model.tflite")
-if (modelB64Parts.size == 6) {
+val modelFile = file("src/main/assets/nsfw5_model.tflite")
+if (modelB64Parts.size == 8) {
     val joined = modelB64Parts.joinToString("") { it.readText() }
     val bytes = Base64.getMimeDecoder().decode(joined)
     if (!modelFile.exists() || modelFile.length() != bytes.size.toLong()) {
@@ -110,8 +112,8 @@ android {
         applicationId = "com.selfblock.guardian"
         minSdk = 26
         targetSdk = 34
-        versionCode = 38
-        versionName = "4.7"
+        versionCode = 39
+        versionName = "4.8"
     }
 
     signingConfigs {
