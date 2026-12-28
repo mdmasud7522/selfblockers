@@ -114,6 +114,13 @@ class BlockAccessibilityService : AccessibilityService() {
     @Volatile private var nsfwLoading = false
     @Volatile private var screenshotInFlight = false
     private var lastImageBlockAt = 0L
+    // 4.7: image false positives (Facebook Lite feed blocked
+    // with no reason shown). One positive scan no longer
+    // blocks: two consecutive positives in the same app are
+    // required, so a single odd frame while scrolling a feed
+    // cannot block. A negative scan or an app switch resets.
+    private var imagePositiveStreak = 0
+    private var imagePositivePackage = ""
     private var nextScreenshotDelayMs = 2_000L
     @Volatile private var screenshotAccessErrorShown = false
 
@@ -301,9 +308,21 @@ class BlockAccessibilityService : AccessibilityService() {
                 if (isMostlyBlack(bitmap)) return
                 val score = model.classifyScreen(bitmap) ?: return
                 val now = System.currentTimeMillis()
-                if (score >= NsfwClassifier.BLOCK_THRESHOLD &&
+                if (score < NsfwClassifier.BLOCK_THRESHOLD) {
+                    imagePositiveStreak = 0
+                    imagePositivePackage = ""
+                    return
+                }
+                if (imagePositivePackage == fg) imagePositiveStreak++
+                else {
+                    imagePositivePackage = fg
+                    imagePositiveStreak = 1
+                }
+                if (imagePositiveStreak >= 2 &&
                     now - lastImageBlockAt > 10_000L &&
                     fg == lastForegroundPackage) {
+                    imagePositiveStreak = 0
+                    imagePositivePackage = ""
                     lastImageBlockAt = now
                     handler.post {
                         try {
@@ -312,11 +331,12 @@ class BlockAccessibilityService : AccessibilityService() {
                                 packageManager.getApplicationLabel(info).toString()
                             } catch (_: Throwable) { fg }
                             NotificationHelper.showBlockedNotification(
-                                this, label, fg)
+                                this, label, fg,
+                                reason = "Suspicious image detected")
                         } catch (_: Throwable) { }
                         val intent = Intent(this, BlockOverlayActivity::class.java)
                         intent.putExtra(BlockOverlayActivity.EXTRA_BLOCK_REASON,
-                            "Adult image blocked by Self Controller.")
+                            "Suspicious image detected")
                         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         startActivity(intent)
                     }
@@ -975,11 +995,7 @@ class BlockAccessibilityService : AccessibilityService() {
         if (!suspiciousWord.isNullOrBlank()) {
             intent.putExtra(BlockOverlayActivity.EXTRA_SUSPICIOUS_WORD, suspiciousWord)
         }
-        if (!snippet.isNullOrBlank()) {
-            intent.putExtra(
-                BlockOverlayActivity.EXTRA_MATCHED_SNIPPET,
-                snippet.trim().take(80))
-        }
+        // 4.7: no matched-text snippet anywhere, by request.
         startActivity(intent)
     }
 
@@ -989,7 +1005,8 @@ class BlockAccessibilityService : AccessibilityService() {
         if (lastTimerNotifiedUntil[packageName] != blockedUntil) {
             lastTimerNotifiedUntil[packageName] = blockedUntil
             NotificationHelper.showBlockedNotification(
-                this, appLabel(packageName), packageName)
+                this, appLabel(packageName), packageName,
+                reason = "App blocked by timer")
         }
         showOverlay()
     }
@@ -1030,7 +1047,7 @@ class BlockAccessibilityService : AccessibilityService() {
         if (now - lastNotified > NOTIFY_COOLDOWN_MS) {
             lastNotifiedAt[packageName] = now
             NotificationHelper.showBlockedNotification(
-                this, appLabel(packageName), packageName, suspiciousWord, snippet)
+                this, appLabel(packageName), packageName, suspiciousWord)
             // NO strike escalation (removed in 3.2 at the user's
             // order): repeated keyword blocks must never turn into
             // a timed auto-block of the app. A block is only the

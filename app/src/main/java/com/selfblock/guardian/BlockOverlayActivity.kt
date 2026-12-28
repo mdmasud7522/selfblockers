@@ -26,11 +26,10 @@ class BlockOverlayActivity : Activity() {
         }
         val word = intent?.getStringExtra(EXTRA_SUSPICIOUS_WORD)
         if (!word.isNullOrBlank()) {
-            val snippet = intent?.getStringExtra(EXTRA_MATCHED_SNIPPET)
+            // Short, same as the notification (4.7): reason
+            // only, no matched-text snippet.
             findViewById<TextView>(R.id.blockReasonText)?.text =
-                "Suspicious word '$word' blocked by Self Controller." +
-                    (if (snippet.isNullOrBlank()) ""
-                    else "\nMatched in: \"$snippet\"") 
+                "Suspicious word detected \u2014 Matches '$word'"
         }
 
         val home = Intent(Intent.ACTION_MAIN)

@@ -54,28 +54,32 @@ object NotificationHelper {
     /**
      * Stable per-app ID so repeat blocks replace, not duplicate.
      * Swipe-dismissible (never ongoing) and auto-cancels on tap.
-     * When a keyword matched, the suspicious word is named, e.g.
-     * "Suspicious word 'xxx' — Chrome blocked by Self Controller."
+     * Short by the user's request (4.7): one line naming the
+     * reason only, no matched-text snippet. Every block path
+     * must pass its reason: a keyword passes [suspiciousWord]
+     * ("Suspicious word detected — Matches 'porn'"), image and
+     * timer blocks pass [reason] ("Suspicious image detected",
+     * "App blocked by timer"). The old generic text with no
+     * reason ('"Lite" was blocked...') is gone: it was the
+     * image path, which passed no word, so the user could not
+     * tell why Facebook Lite had blocked.
      */
     fun showBlockedNotification(
         context: Context, appLabel: String,
         packageName: String = appLabel, suspiciousWord: String? = null,
-        snippet: String? = null
+        reason: String? = null
     ) {
         ensureChannel(context, CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_DEFAULT)
-        val text = if (suspiciousWord.isNullOrBlank()) {
-            "\"$appLabel\" was blocked by Self Controller."
-        } else {
-            "Suspicious word '$suspiciousWord' — " +
-                "$appLabel blocked by Self Controller." +
-                (if (snippet.isNullOrBlank()) ""
-                else " Matched in: \"${snippet.trim().take(80)}\"") 
+        val text = when {
+            !suspiciousWord.isNullOrBlank() ->
+                "Suspicious word detected \u2014 Matches '$suspiciousWord'"
+            !reason.isNullOrBlank() -> reason
+            else -> "Blocked by Self Controller"
         }
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setContentTitle("Blocked by Self Controller")
             .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setOngoing(false)
             .setAutoCancel(true)

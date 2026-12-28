@@ -68,8 +68,8 @@ object KeywordBlocklist {
         "choti golpo", "choti story", "choti video", "choti chobi",
         "bangla choti", "bangla sex", "bangla porn", "desi sex",
         "nengta", "nangta", "lengta", "ulongo", "ulanga",
-        "choda", "chudi", "chudachudi", "chudachudir",
-        "boda", "bhoda", "voda", "gud", "laura", "dhon", "putki", "magi", "khanki",
+        "choda", "chuda", "chudi", "chudachudi", "chudachudir",
+        "boda", "bhoda", "voda", "vuda", "gud", "laura", "dhon", "putki", "magi", "khanki",
         "hoga", "chudir", "magi choda",
         "nil chobi",
         "jouno video", "jouno golpo", "sex golpo", "adult golpo",
@@ -163,7 +163,12 @@ object KeywordBlocklist {
     // Octa-core (2x2.2 GHz Cortex-A76 & 6x2.0 GHz Cortex-A55),
     // গুদাম, বালক, বালিশ, বালি.
     // Regression block additions: fuck, fucking, গুদ, ভুদা,
-    // ভোদা, চুদি, visible পর্ন line. Light joking words
+    // ভোদা, চুদি, চুদা, চুদাচুদি, ধন, chuda, vuda, dhon,
+    // visible পর্ন line. Allow: ধন্যবাদ, ধনী, ধনুক,
+    // পার্সনালি (personally; checked 4.7, does not contain
+    // পর্ন -- the Telegram block the user saw was a real পর্ন
+    // later in that long message, and the old snippet only
+    // showed the first 80 chars, which misled). Light joking words
     // friends use in group chat (বাল, নুনু, bal, nunu) are
     // deliberately NOT blocked (user, 2026-12-27).
     private val ALLOWLIST: List<String> = listOf(
@@ -303,6 +308,13 @@ object KeywordBlocklist {
     private val BENGALI_WHOLE_WORDS: List<String> = listOf(
         "গুদ", "গুদে", "গুদের", "ভুদা", "ভোদা",
         "ভুদার", "ভোদার", "হোগা", "হোগায়", "চোদা",
+        // ধন (4.7, user-named): whole word ONLY, never a
+        // substring -- ধন্যবাদ (thank you), ধনী (rich) and
+        // ধনুক (bow) all start with it and must not block.
+        // The boundary regex counts combining marks as word
+        // characters, so the virama/vowel sign after ধন in
+        // those words stops the match.
+        "ধন",
         "চোদার", "ল্যাওড়া", "লেওড়া"
     ).map { normalize(it) }.distinct()
     private val BENGALI_WHOLE_REGEX: List<Pair<String, Regex>> by lazy {
