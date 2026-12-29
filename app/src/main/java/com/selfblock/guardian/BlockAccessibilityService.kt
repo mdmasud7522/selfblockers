@@ -151,13 +151,14 @@ class BlockAccessibilityService : AccessibilityService() {
     // cannot block. A negative scan or an app switch resets.
     private var imagePositiveStreak = 0
     private var imagePositivePackage = ""
+    private var imageFirstPositiveAt = 0L
     // 5.0 speed: scan about every 1s instead of 2s. Android
     // rate-limits accessibility screenshots (failure code 3);
     // if this phone's limit is longer, the delay grows on each
     // rate-limit failure and eases back down on successes, so
     // it settles at the fastest interval the phone allows
     // instead of failing every other tick.
-    private var nextScreenshotDelayMs = 1_000L
+    private var nextScreenshotDelayMs = 500L
     private var lastScreenshotAttemptAt = 0L
     @Volatile private var screenshotAccessErrorShown = false
 
@@ -268,6 +269,17 @@ class BlockAccessibilityService : AccessibilityService() {
         }
     }
 
+    private val imageScanSoon = Runnable {
+        try { imageScanTick() } catch (_: Throwable) { }
+    }
+
+    /** Scan shortly after the screen changes, coalesced. The
+     *  tick itself enforces the learned screenshot interval. */
+    private fun scheduleImageScanSoon(delayMs: Long = 200L) {
+        handler.removeCallbacks(imageScanSoon)
+        handler.postDelayed(imageScanSoon, delayMs)
+    }
+
     private fun imageScanTick() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         // Camera in use (e.g. identity verification): pause
@@ -284,6 +296,8 @@ class BlockAccessibilityService : AccessibilityService() {
         }
         if (!ImageScanning.isRunning && !screenshotAccessErrorShown) refreshImageScanning()
         if (screenshotInFlight || overlayShowing || promptShowing) return
+        if (System.currentTimeMillis() - lastScreenshotAttemptAt <
+            nextScreenshotDelayMs) return
         // Never scan banking/financial/crypto, our own app, SystemUI,
         // Settings or the launcher: no screenshot is even taken.
         val fg = lastForegroundPackage
@@ -308,8 +322,12 @@ class BlockAccessibilityService : AccessibilityService() {
                         // 6 = secure window: skip quietly, next tick
                         // may be a normal screen again.
                         if (errorCode == 3) {
+                            // 6.7: gentle backoff, fast recovery.
+                            // The old +700/-100 left the interval
+                            // stuck at seconds long after one
+                            // rate-limit hit.
                             nextScreenshotDelayMs =
-                                (nextScreenshotDelayMs + 700L).coerceAtMost(3_500L)
+                                (nextScreenshotDelayMs + 250L).coerceAtMost(2_000L)
                         }
                         if (errorCode == 2 && !screenshotAccessErrorShown) {
                             // No screenshot capability: the service
@@ -337,91 +355,75 @@ class BlockAccessibilityService : AccessibilityService() {
     }
 
     private fun classifyScreenshot(result: ScreenshotResult, model: NsfwClassifier, fg: String) {
-        // Screenshot succeeded: ease the interval back toward 1s.
-        nextScreenshotDelayMs = (nextScreenshotDelayMs - 100L).coerceAtLeast(1_000L)
+        // Screenshot succeeded: ease back toward 500ms fast.
+        nextScreenshotDelayMs = (nextScreenshotDelayMs - 250L).coerceAtLeast(500L)
         val hardware = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
         try {
-            // Hardware bitmaps cannot be read pixel-by-pixel; copy to
-            // a software bitmap first. This also drops any secure
-            // content Android blanked out.
-            val bitmap = hardware?.copy(Bitmap.Config.ARGB_8888, false) ?: return
-            try {
-                if (isMostlyBlack(bitmap)) return
-                val score = model.classifyScreen(bitmap) ?: return
-                // 5.9: an unchanged frame returns the cached score;
-                // it must never count as the second consecutive
-                // positive (same frame counted twice blocked
-                // normal still images).
-                if (!model.lastScanWasNewFrame) return
-                val now = System.currentTimeMillis()
-                if (score < NsfwClassifier.BLOCK_THRESHOLD) {
-                    imagePositiveStreak = 0
-                    imagePositivePackage = ""
-                    return
-                }
-                if (imagePositivePackage == fg) imagePositiveStreak++
-                else {
-                    imagePositivePackage = fg
-                    imagePositiveStreak = 1
-                }
-                // 5.9: instant block only when tile + whole-frame
-                // agree (classifier sets lastScanInstantConfirmed);
-                // a high tile score alone (close-up skin) waits
-                // for a second DISTINCT frame, like a medium one.
-                val confirmed = model.lastScanInstantConfirmed ||
-                    imagePositiveStreak >= 2
-                if (confirmed &&
-                    now - lastImageBlockAt > 10_000L &&
-                    fg == lastForegroundPackage) {
-                    imagePositiveStreak = 0
-                    imagePositivePackage = ""
-                    lastImageBlockAt = now
-                    handler.post {
-                        try {
-                            val label = try {
-                                val info = packageManager.getApplicationInfo(fg, 0)
-                                packageManager.getApplicationLabel(info).toString()
-                            } catch (_: Throwable) { fg }
-                            NotificationHelper.showBlockedNotification(
-                                this, label, fg,
-                                reason = "Suspicious image detected (" +
-                                    String.format("%.2f", score) + ")")
-                        } catch (_: Throwable) { }
-                        val intent = Intent(this, BlockOverlayActivity::class.java)
-                        intent.putExtra(BlockOverlayActivity.EXTRA_BLOCK_REASON,
-                            "Suspicious image detected (" +
+            val bitmap = hardware ?: return
+            // 6.7: hand the hardware bitmap straight to the
+            // classifier, which downscales before copying.
+            // The old path copied the full-resolution frame
+            // here first -- the single most expensive step.
+            val score = model.classifyScreen(bitmap) ?: return
+            val now = System.currentTimeMillis()
+            if (score < NsfwClassifier.BLOCK_THRESHOLD) {
+                imagePositiveStreak = 0
+                imagePositivePackage = ""
+                imageFirstPositiveAt = 0L
+                return
+            }
+            if (imagePositivePackage != fg) {
+                imagePositivePackage = fg
+                imagePositiveStreak = 0
+                imageFirstPositiveAt = now
+            }
+            if (model.lastScanWasNewFrame) imagePositiveStreak++
+            // Confirmation: instant (decisive scan), a second
+            // distinct positive frame, OR the same positive
+            // frame still on screen 450ms later. The old rule
+            // required a distinct frame, so a STATIC explicit
+            // image whose whole-frame score was low never
+            // confirmed until something on screen changed --
+            // the main cause of the multi-second delay and of
+            // reopening the same image with no block.
+            val confirmed = model.lastScanInstantConfirmed ||
+                imagePositiveStreak >= 2 ||
+                (imageFirstPositiveAt > 0L &&
+                    now - imageFirstPositiveAt >= 450L)
+            if (confirmed &&
+                now - lastImageBlockAt > 2_000L &&
+                fg == lastForegroundPackage) {
+                imagePositiveStreak = 0
+                imagePositivePackage = ""
+                imageFirstPositiveAt = 0L
+                lastImageBlockAt = now
+                handler.post {
+                    try {
+                        val label = try {
+                            val info = packageManager.getApplicationInfo(fg, 0)
+                            packageManager.getApplicationLabel(info).toString()
+                        } catch (_: Throwable) { fg }
+                        NotificationHelper.showBlockedNotification(
+                            this, label, fg,
+                            reason = "Suspicious image detected (" +
                                 String.format("%.2f", score) + ")")
-                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        startActivity(intent)
-                    }
+                    } catch (_: Throwable) { }
+                    val intent = Intent(this, BlockOverlayActivity::class.java)
+                    intent.putExtra(BlockOverlayActivity.EXTRA_BLOCK_REASON,
+                        "Suspicious image detected (" +
+                            String.format("%.2f", score) + ")")
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(intent)
                 }
-            } finally {
-                bitmap.recycle()
+            } else if (!model.lastScanInstantConfirmed) {
+                // Positive but unconfirmed: re-check soon so
+                // persistence confirms at ~450ms, not next loop.
+                scheduleImageScanSoon(550L)
             }
         } finally {
             try { result.hardwareBuffer.close() } catch (_: Throwable) { }
             try { hardware?.recycle() } catch (_: Throwable) { }
         }
-    }
-
-    private fun isMostlyBlack(bitmap: Bitmap): Boolean {
-        // Secure/blank frames come back black; classifying them only
-        // wastes battery and can score oddly.
-        var sum = 0L; var count = 0
-        val stepX = (bitmap.width / 16).coerceAtLeast(1)
-        val stepY = (bitmap.height / 16).coerceAtLeast(1)
-        var y = stepY / 2
-        while (y < bitmap.height) {
-            var x = stepX / 2
-            while (x < bitmap.width) {
-                val px = bitmap.getPixel(x, y)
-                sum += ((px shr 16) and 0xFF) + ((px shr 8) and 0xFF) + (px and 0xFF)
-                count++
-                x += stepX
-            }
-            y += stepY
-        }
-        return count == 0 || sum / count < 6
     }
 
     override fun onServiceConnected() {
@@ -545,11 +547,10 @@ class BlockAccessibilityService : AccessibilityService() {
             // 1s tick before its first image scan. Scan shortly
             // after the switch (UI settled), unless a screenshot
             // was just taken -- the rate limit would reject it.
-            if (System.currentTimeMillis() - lastScreenshotAttemptAt >= 900L) {
-                handler.postDelayed({
-                    try { imageScanTick() } catch (_: Throwable) { }
-                }, 350L)
-            }
+            imagePositiveStreak = 0
+            imagePositivePackage = ""
+            imageFirstPositiveAt = 0L
+            scheduleImageScanSoon(200L)
         }
 
         if (packageName == this.packageName) return // never scan/prompt ourselves
@@ -594,6 +595,14 @@ class BlockAccessibilityService : AccessibilityService() {
         // no keyword scan at all while such an app is foreground. This
         // is checked AFTER timer+lock enforcement above, on purpose.
         if (ExcludedApps.isScanExcluded(this, packageName)) return
+
+        // 6.7: screen content changed (new image opened, feed
+        // scrolled): scan soon instead of waiting for the loop.
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
+            event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+            scheduleImageScanSoon(200L)
+        }
 
         // --- Keyword scan (Instagram/Facebook/YouTube/TikTok/browsers) ---
         // 1) Immediate, unthrottled: the event's own text plus the source

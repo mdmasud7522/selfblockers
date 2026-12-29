@@ -29,7 +29,7 @@ class NsfwClassifier(context: Context) {
         private const val TAG = "NsfwClassifier"
         private const val MODEL_FILE = "nsfw5_model.tflite"
         private const val INPUT_SIZE = 224
-        private const val MAX_FRAME_AXIS = 720
+        private const val MAX_FRAME_AXIS = 560
         // Kept at 4 (not the 2 in the supplied revision): the
         // user had just reported detection feeling late, and
         // v5.0's 4-thread XNNPACK inference was part of the fix.
@@ -63,6 +63,11 @@ class NsfwClassifier(context: Context) {
             .order(ByteOrder.nativeOrder())
     private val pixels = IntArray(INPUT_SIZE * INPUT_SIZE)
     private val output = Array(1) { FloatArray(5) }
+    private val inputFloats = FloatArray(INPUT_SIZE * INPUT_SIZE * 3)
+    private val faceInputBuffer: ByteBuffer =
+        ByteBuffer.allocateDirect(4 * 128 * 128 * 3)
+            .order(ByteOrder.nativeOrder())
+    private val facePixels = IntArray(128 * 128)
 
     // Last scanned frame and its score, to skip unchanged screens.
     private var lastPixels = IntArray(0)
@@ -120,18 +125,29 @@ class NsfwClassifier(context: Context) {
         var software: Bitmap? = null
         var frame: Bitmap? = null
         try {
-            val source = toSoftware(bitmap) ?: return null
-            software = source
-
-            val longAxis = maxOf(source.width, source.height)
-            val scaledFrame = if (longAxis > MAX_FRAME_AXIS) {
-                val s = MAX_FRAME_AXIS.toFloat() / longAxis
+            // 6.7 speed: downscale FIRST, copy second. The old
+            // order copied the full-resolution hardware frame
+            // (1080x2400) to software and only then shrank it;
+            // scaling the hardware bitmap directly and copying
+            // the small result is several times cheaper.
+            val longAxis0 = maxOf(bitmap.width, bitmap.height)
+            val preScaled = if (longAxis0 > MAX_FRAME_AXIS) {
+                val sc = MAX_FRAME_AXIS.toFloat() / longAxis0
                 Bitmap.createScaledBitmap(
-                    source,
-                    (source.width * s).toInt().coerceAtLeast(1),
-                    (source.height * s).toInt().coerceAtLeast(1), true)
-            } else source
+                    bitmap,
+                    (bitmap.width * sc).toInt().coerceAtLeast(1),
+                    (bitmap.height * sc).toInt().coerceAtLeast(1), true)
+            } else bitmap
+            val source = toSoftware(preScaled) ?: return null
+            software = source
+            if (preScaled !== bitmap && preScaled !== source) preScaled.recycle()
+            val scaledFrame = source
             frame = scaledFrame
+            if (isMostlyBlack(scaledFrame)) {
+                lastScanWasNewFrame = true
+                lastScanInstantConfirmed = false
+                return 0f
+            }
 
             val w = scaledFrame.width
             val h = scaledFrame.height
@@ -154,6 +170,7 @@ class NsfwClassifier(context: Context) {
             var failed = false
             val tileScores = mutableListOf<Float>()
             var maxHentai = 0f
+            val hotStarts = mutableListOf<Int>()
             val side = minOf(w, h)
             if (side < 64) {
                 best = classify(scaledFrame)
@@ -181,10 +198,13 @@ class NsfwClassifier(context: Context) {
                     }
                     if (best == null || score > best) best = score
                     tileScores.add(score)
+                    if (score >= BLOCK_THRESHOLD) hotStarts.add(start)
                     if (lastTileHentai > maxHentai) maxHentai = lastTileHentai
-                    // 5.6: no early exit at HIGH -- agreement
-                    // between tiles is part of the decision, so
-                    // all tiles are always scored (still 3 tiles).
+                    // 6.7 early decision: two distinct hot tiles
+                    // already satisfy agreement; a third tile
+                    // cannot change the outcome, so stop paying
+                    // for it. One hot tile still needs the rest.
+                    if (tileScores.count { it >= BLOCK_THRESHOLD } >= 2) break
                 }
             }
 
@@ -205,24 +225,27 @@ class NsfwClassifier(context: Context) {
             if (effective != null && effective >= BLOCK_THRESHOLD) {
                 val hot = tileScores.count { it >= BLOCK_THRESHOLD }
                 val veryHot = tileScores.count { it >= 0.85f }
-                val fullScore = classifySquashed(scaledFrame) ?: 0f
-                val agreed = hot >= 2 ||
-                    (effective >= BLOCK_THRESHOLD &&
-                        fullScore >= BLOCK_THRESHOLD)
+                // 6.7: two very hot distinct tiles are decisive;
+                // the whole-frame vote cannot veto them (6.6
+                // rule), so do not pay for that inference at all.
+                val fullScore = if (veryHot >= 2) -1f
+                    else classifySquashed(scaledFrame) ?: 0f
+                val agreed = hot >= 2 || fullScore >= BLOCK_THRESHOLD
                 if (!agreed) {
                     effective = BLOCK_THRESHOLD - 0.01f
-                } else if (fullScore < 0.35f && veryHot < 2) {
+                } else if (fullScore >= 0f && fullScore < 0.35f && veryHot < 2) {
                     effective = BLOCK_THRESHOLD - 0.01f
                 } else if (maxHentai < 0.6f * effective &&
-                    hasCloseUpFace(scaledFrame)) {
+                    hasCloseUpFace(scaledFrame, hotStarts)) {
                     effective = BLOCK_THRESHOLD - 0.01f
                 } else {
-                    // Instant block only when tile and whole frame
-                    // agree; otherwise the service waits for a
-                    // second distinct frame.
-                    lastScanInstantConfirmed =
-                        effective >= HIGH_THRESHOLD &&
-                        fullScore >= BLOCK_THRESHOLD
+                    // Instant block: two very hot tiles, or tile
+                    // and whole frame agreeing at high score.
+                    // Otherwise the service confirms by a second
+                    // scan / persistence (see service).
+                    lastScanInstantConfirmed = veryHot >= 2 ||
+                        (effective >= HIGH_THRESHOLD &&
+                            fullScore >= BLOCK_THRESHOLD)
                 }
             }
 
@@ -321,7 +344,7 @@ class NsfwClassifier(context: Context) {
      * short-range (Apache-2.0, see MODEL_NOTICE.md), 230 KB,
      * runs on the same TFLite runtime.
      */
-    private fun hasCloseUpFace(frame: Bitmap): Boolean {
+    private fun hasCloseUpFace(frame: Bitmap, onlyStarts: List<Int> = emptyList()): Boolean {
         return try {
             if (!faceLoadTried) {
                 faceLoadTried = true
@@ -337,10 +360,10 @@ class NsfwClassifier(context: Context) {
             val side = minOf(frame.width, frame.height)
             if (side < 64) return false
             val long = maxOf(frame.width, frame.height)
-            val starts = listOf((long - side) / 2, 0, long - side).distinct()
-            val input = ByteBuffer.allocateDirect(4 * 128 * 128 * 3)
-                .order(ByteOrder.nativeOrder())
-            val px = IntArray(128 * 128)
+            val starts = if (onlyStarts.isNotEmpty()) onlyStarts.distinct()
+                else listOf((long - side) / 2, 0, long - side).distinct()
+            val input = faceInputBuffer
+            val px = facePixels
             for (start in starts) {
                 val x = if (frame.width >= frame.height) start else 0
                 val y = if (frame.width >= frame.height) 0 else start
@@ -386,6 +409,25 @@ class NsfwClassifier(context: Context) {
         }
     }
 
+    private fun isMostlyBlack(bitmap: Bitmap): Boolean {
+        var sum = 0L; var count = 0
+        val stepX = (bitmap.width / 16).coerceAtLeast(1)
+        val stepY = (bitmap.height / 16).coerceAtLeast(1)
+        var y = stepY / 2
+        while (y < bitmap.height) {
+            var x = stepX / 2
+            while (x < bitmap.width) {
+                val px = bitmap.getPixel(x, y)
+                sum += ((px shr 16) and 0xFF) + ((px shr 8) and 0xFF) +
+                    (px and 0xFF)
+                count++
+                x += stepX
+            }
+            y += stepY
+        }
+        return count == 0 || sum / count < 6
+    }
+
     /** Hardware bitmaps cannot be read with getPixels, so copy them. */
     private fun toSoftware(bitmap: Bitmap): Bitmap? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
@@ -397,12 +439,14 @@ class NsfwClassifier(context: Context) {
     private fun runModel(bitmap: Bitmap): Float? {
         val model = interpreter ?: return null
         bitmap.getPixels(pixels, 0, INPUT_SIZE, 0, 0, INPUT_SIZE, INPUT_SIZE)
-        inputBuffer.rewind()
+        var i = 0
         for (pixel in pixels) {
-            inputBuffer.putFloat(((pixel shr 16) and 0xFF) / 255f)
-            inputBuffer.putFloat(((pixel shr 8) and 0xFF) / 255f)
-            inputBuffer.putFloat((pixel and 0xFF) / 255f)
+            inputFloats[i++] = ((pixel shr 16) and 0xFF) / 255f
+            inputFloats[i++] = ((pixel shr 8) and 0xFF) / 255f
+            inputFloats[i++] = (pixel and 0xFF) / 255f
         }
+        inputBuffer.rewind()
+        inputBuffer.asFloatBuffer().put(inputFloats)
         inputBuffer.rewind()
         model.run(inputBuffer, output)
         // [drawings, hentai, neutral, porn, sexy]; drawings ignored.
