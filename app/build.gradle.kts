@@ -138,8 +138,8 @@ android {
         applicationId = "com.selfblock.guardian"
         minSdk = 26
         targetSdk = 34
-        versionCode = 53
-        versionName = "6.2"
+        versionCode = 54
+        versionName = "6.3"
         // 6.2: ONNX Runtime ships 4 ABIs (~64 MB native); keep the
         // two ARM ABIs phones use so the APK does not balloon.
         ndk {

@@ -7,6 +7,7 @@ import android.util.Log
 import org.tensorflow.lite.Interpreter
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * GantMan/nsfw_model MobileNetV2 224x224 TFLite model (release
@@ -58,6 +59,13 @@ class NsfwClassifier(context: Context) {
     /** Marqo load/run error, if any; scanning falls back to
      *  GantMan alone and the service toasts this once. */
     val marqoError: String? get() = marqo.loadError
+
+    /** 6.3: preload Marqo in the background when scanning starts. */
+    private val marqoPreloadStarted = AtomicBoolean(false)
+    fun preloadMarqoAsync() {
+        if (!marqoPreloadStarted.compareAndSet(false, true)) return
+        Thread({ marqo.preload() }, "marqo-preload").start()
+    }
 
     /** Why the model failed to load, for a user-visible toast. */
     var loadError: String? = null

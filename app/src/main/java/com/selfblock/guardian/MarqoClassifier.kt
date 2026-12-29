@@ -47,6 +47,12 @@ class MarqoClassifier(context: Context) {
     var loadError: String? = null
         private set
 
+    /** 6.3: load the session ahead of the first candidate, on a
+     *  background thread, so that candidate pays no load delay. */
+    @Synchronized
+    fun preload() { ensureLoaded() }
+
+    @Synchronized
     private fun ensureLoaded(): OrtSession? {
         if (loadTried) return session
         loadTried = true

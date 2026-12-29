@@ -233,6 +233,7 @@ class BlockAccessibilityService : AccessibilityService() {
             return
         }
         loadNsfwModelAsync()
+        nsfwClassifier?.preloadMarqoAsync()
         if (nsfwClassifier?.isReady() == true) {
             ImageScanning.clearError(this)
             ImageScanning.setRunning(this, true)
@@ -247,6 +248,7 @@ class BlockAccessibilityService : AccessibilityService() {
             try {
                 val c = NsfwClassifier(applicationContext)
                 if (c.isReady()) {
+                    c.preloadMarqoAsync()
                     nsfwClassifier = c
                     handler.post { refreshImageScanning() }
                 } else {
