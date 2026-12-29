@@ -22,6 +22,7 @@ import android.content.Context
  */
 object Protection {
     const val KEY_ARMED = "protection_armed"
+    const val KEY_LAST_SEEN_VERSION = "last_seen_version_code"
 
     /**
      * One-time gate for the Change PIN page (6.0): set only after
@@ -40,6 +41,32 @@ object Protection {
         val prefs = context.getSharedPreferences("guardian_prefs", Context.MODE_PRIVATE)
         if (prefs.getString("pin_hash", null) == null) return false
         return prefs.getBoolean(KEY_ARMED, true)
+    }
+
+    /**
+     * 7.0: after an update install, a phone left disarmed with
+     * scanning remembered ON showed "scanning: on" + status icon
+     * while nothing actually scanned. If scanning was on, a PIN
+     * is set and Accessibility is ready, re-arm automatically
+     * once for the new version -- no hunting for the resume
+     * button. An intentional pause in the SAME version is not
+     * undone: this only fires when the version code increased.
+     */
+    fun reconcileAfterUpdate(context: Context, currentVersion: Long) {
+        val prefs = context.getSharedPreferences("guardian_prefs", Context.MODE_PRIVATE)
+        val last = prefs.getLong(KEY_LAST_SEEN_VERSION, 0L)
+        if (last == currentVersion) return
+        val ready = hasPin(context) && ImageScanning.isEnabled(context) &&
+            NotificationHelper.isAccessibilityEnabled(context)
+        if (last != 0L && last < currentVersion && ready) {
+            setArmed(context, true)
+        }
+        // Only record the version once reconciled (or when there
+        // is nothing to resume), so enabling Accessibility later
+        // still gets the one-time resume.
+        if (ready || !hasPin(context) || !ImageScanning.isEnabled(context)) {
+            prefs.edit().putLong(KEY_LAST_SEEN_VERSION, currentVersion).apply()
+        }
     }
 
     fun setArmed(context: Context, armed: Boolean) {

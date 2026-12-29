@@ -120,6 +120,18 @@ class MainActivity : Activity() {
 
         findViewById<android.view.View>(R.id.imageScanButton).setOnClickListener {
             val scanPrefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
+            if (!Protection.isArmed(this) &&
+                scanPrefs.getBoolean(ImageScanning.KEY_IMAGE_SCAN_ENABLED, true)) {
+                // 7.0: tile said "scanning: on" while protection
+                // was OFF and nothing scanned. Tapping the tile
+                // now resumes protection + scanning in one tap.
+                Protection.setArmed(this, true)
+                BlockAccessibilityService.instance?.refreshImageScanning()
+                Toast.makeText(this, "Protection is ON. Scanning resumed.", Toast.LENGTH_SHORT).show()
+                updatePinLockState()
+                refreshStatusIndicators()
+                return@setOnClickListener
+            }
             if (ImageScanning.isRunning) {
                 // Once scanning is ON it cannot be turned off from here.
                 // The only way to stop it is 'Turn protection off' with
@@ -270,6 +282,18 @@ class MainActivity : Activity() {
             return
         }
 
+        // 7.0: one-time auto-resume after an update install.
+        val versionCode = try {
+            val info = packageManager.getPackageInfo(packageName, 0)
+            if (Build.VERSION.SDK_INT >= 28) info.longVersionCode
+            else @Suppress("DEPRECATION") info.versionCode.toLong()
+        } catch (_: Exception) { 0L }
+        if (versionCode > 0) Protection.reconcileAfterUpdate(this, versionCode)
+        if (!Protection.isArmed(this)) {
+            // Never show "scanning on" while disarmed: clear any
+            // stale running flag / status notification.
+            ImageScanning.setRunning(this, false)
+        }
         LockSessionService.start(this)
         ImageScanning.addStateListener(scanStateListener)
         if (Protection.isArmed(this) && DeviceOwnerHelper.isDeviceOwner(this)) {
@@ -344,7 +368,7 @@ class MainActivity : Activity() {
         applyStatus(adminButton, R.id.adminToggleDot, adminOn, isLockedDown("admin"))
         val scanEnabled = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
             .getBoolean(ImageScanning.KEY_IMAGE_SCAN_ENABLED, true)
-        val scanOn = scanEnabled && ImageScanning.isRunning
+        val scanOn = scanEnabled && Protection.isArmed(this) && ImageScanning.isRunning
         val scanTile = findViewById<android.view.View>(R.id.imageScanButton)
         applyStatus(scanTile, R.id.imageScanToggleDot, scanOn, scanOn)
         // Once ON the tile is disabled like the other locked core
@@ -361,6 +385,7 @@ class MainActivity : Activity() {
         findViewById<TextView>(R.id.imageScanTitle).text = "Start"
         findViewById<TextView>(R.id.imageScanSubtitle).text = when {
             scanOn -> "scanning: on"
+            scanEnabled && !Protection.isArmed(this) -> "scanning: paused"
             !scanEnabled -> "scanning: off"
             else -> "scanning"
         }
