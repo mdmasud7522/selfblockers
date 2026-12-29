@@ -42,22 +42,6 @@ if (faceB64.exists()) {
     }
 }
 
-// Marqo second-opinion model (6.2 ensemble veto): int8 ONNX,
-// committed base64 split parts under app/model/, decoded into
-// assets at build time like the other models.
-val marqoB64Parts = (file("model").listFiles { f ->
-    f.name.startsWith("marqo_nsfw.onnx.b64.part")
-}?.sortedBy { it.name } ?: emptyList())
-val marqoFile = file("src/main/assets/marqo_nsfw.onnx")
-check(marqoB64Parts.size == 6) { "marqo model parts missing: ${marqoB64Parts.size}/6" }
-if (marqoB64Parts.size == 6) {
-    val joined = marqoB64Parts.joinToString("") { it.readText() }
-    val bytes = Base64.getMimeDecoder().decode(joined)
-    if (!marqoFile.exists() || marqoFile.length() != bytes.size.toLong()) {
-        marqoFile.parentFile.mkdirs(); marqoFile.writeBytes(bytes)
-    }
-}
-
 // Launcher icon: the original green/white shield logo (same artwork as
 // res/drawable/ic_launcher_simple.xml), generated into legacy/round
 // mipmap PNGs at build time. The shield is scaled to 62% around the
@@ -140,13 +124,8 @@ android {
         applicationId = "com.selfblock.guardian"
         minSdk = 26
         targetSdk = 34
-        versionCode = 55
-        versionName = "6.4"
-        // 6.2: ONNX Runtime ships 4 ABIs (~64 MB native); keep the
-        // two ARM ABIs phones use so the APK does not balloon.
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
-        }
+        versionCode = 56
+        versionName = "6.5"
     }
 
     signingConfigs {
@@ -168,7 +147,6 @@ android {
     }
     androidResources {
         noCompress += "tflite"
-        noCompress += "onnx"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_1_8
@@ -185,6 +163,4 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
     implementation("org.tensorflow:tensorflow-lite:2.14.0")
     implementation("org.tensorflow:tensorflow-lite-support:0.4.4")
-    // 6.2: Marqo second-opinion model runtime (candidate frames only).
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.19.2")
     implementation("androidx.biometric:biometric:1.1.0")}

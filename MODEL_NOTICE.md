@@ -18,21 +18,6 @@ https://developers.google.com/mediapipe), committed base64 under
 `app/model/blazeface.tflite.b64` and decoded to
 `app/src/main/assets/blazeface.tflite` at build time.
 
-The second-opinion ensemble veto (6.2) uses
-Marqo/nsfw-image-detection-384 (ViT-tiny, Apache License 2.0,
-https://huggingface.co/Marqo/nsfw-image-detection-384), ONNX
-export from https://huggingface.co/ICIJ/nsfw-image-detection-384-onnx
-(fp32 SHA-256
-`50256dde930a4ceeb8953246ba7345158e02cc0a201a173402ab3e6e3a76f40a`),
-dynamically quantized to int8 with ONNX Runtime. Committed
-base64-encoded in split parts under `app/model/`
-(`marqo_nsfw.onnx.b64.part1` .. `part6`) and decoded to
-`app/src/main/assets/marqo_nsfw.onnx` at build time.
-SHA-256 of the decoded int8 model:
-`cf6cb7995da92a734ee326ea91c805990acdb3b4b5ddc686051db5f5eb2b58ae`
-It runs only on block candidates from the first model; a frame
-blocks only when both models agree it is explicit.
-
 The models run entirely on-device; no image or data leaves the phone.
 
 ## License (nsfw_model, MIT)

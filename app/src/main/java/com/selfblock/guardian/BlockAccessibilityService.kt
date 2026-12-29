@@ -160,9 +160,6 @@ class BlockAccessibilityService : AccessibilityService() {
     private var nextScreenshotDelayMs = 1_000L
     private var lastScreenshotAttemptAt = 0L
     @Volatile private var screenshotAccessErrorShown = false
-    // 6.2: Marqo second-opinion failure is toasted once; scanning
-    // continues on GantMan alone, never silently disabled.
-    @Volatile private var marqoErrorShown = false
 
     // --- Camera-use watch (3.8, icon part removed in 4.0) ---
     // While another app holds a camera, classification pauses (a
@@ -233,7 +230,6 @@ class BlockAccessibilityService : AccessibilityService() {
             return
         }
         loadNsfwModelAsync()
-        nsfwClassifier?.preloadMarqoAsync()
         if (nsfwClassifier?.isReady() == true) {
             ImageScanning.clearError(this)
             ImageScanning.setRunning(this, true)
@@ -248,7 +244,6 @@ class BlockAccessibilityService : AccessibilityService() {
             try {
                 val c = NsfwClassifier(applicationContext)
                 if (c.isReady()) {
-                    c.preloadMarqoAsync()
                     nsfwClassifier = c
                     handler.post { refreshImageScanning() }
                 } else {
@@ -258,7 +253,7 @@ class BlockAccessibilityService : AccessibilityService() {
                         ImageScanning.setRunning(this, false)
                         try {
                             Toast.makeText(this,
-                                "First image model (GantMan, nsfw5_model.tflite) could not load ($reason).",
+                                "Image scanning model could not load ($reason).",
                                 Toast.LENGTH_LONG).show()
                         } catch (_: Throwable) { }
                         NotificationHelper.checkPermissionWarnings(this)
@@ -353,19 +348,6 @@ class BlockAccessibilityService : AccessibilityService() {
             try {
                 if (isMostlyBlack(bitmap)) return
                 val score = model.classifyScreen(bitmap) ?: return
-                val marqoError = model.marqoError
-                if (marqoError != null && !marqoErrorShown) {
-                    marqoErrorShown = true
-                    handler.post {
-                        try {
-                            Toast.makeText(this,
-                                "Second image model (Marqo, marqo_nsfw.onnx) could not load " +
-                                    "($marqoError). Scanning continues " +
-                                    "with the first model.",
-                                Toast.LENGTH_LONG).show()
-                        } catch (_: Throwable) { }
-                    }
-                }
                 // 5.9: an unchanged frame returns the cached score;
                 // it must never count as the second consecutive
                 // positive (same frame counted twice blocked

@@ -156,15 +156,11 @@ class MainActivity : Activity() {
                 refreshStatusIndicators()
                 return@setOnClickListener
             }
-            val missingModel = listOf(
-                "nsfw5_model.tflite", "blazeface.tflite",
-                "marqo_nsfw.onnx").firstOrNull { name ->
-                try {
-                    assets.open(name).use { it.read() < 0 }
-                } catch (_: Exception) { true }
-            }
-            if (missingModel != null) {
-                Toast.makeText(this, "Image model $missingModel is not installed yet. Keyword blocking still works.", Toast.LENGTH_LONG).show()
+            val hasModel = try {
+                assets.open("nsfw5_model.tflite").use { it.read() >= 0 }
+            } catch (_: Exception) { false }
+            if (!hasModel) {
+                Toast.makeText(this, "Image scanning model is not installed yet. Keyword blocking still works.", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
             service.refreshImageScanning()

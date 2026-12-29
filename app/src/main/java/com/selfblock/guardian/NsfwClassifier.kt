@@ -7,7 +7,6 @@ import android.util.Log
 import org.tensorflow.lite.Interpreter
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * GantMan/nsfw_model MobileNetV2 224x224 TFLite model (release
@@ -52,20 +51,6 @@ class NsfwClassifier(context: Context) {
     private var faceInterpreter: Interpreter? = null
     private var faceLoadTried = false
     private val appContext = context.applicationContext
-
-    // 6.2: Marqo second opinion, run only on block candidates.
-    private val marqo = MarqoClassifier(context)
-
-    /** Marqo load/run error, if any; scanning falls back to
-     *  GantMan alone and the service toasts this once. */
-    val marqoError: String? get() = marqo.loadError
-
-    /** 6.3: preload Marqo in the background when scanning starts. */
-    private val marqoPreloadStarted = AtomicBoolean(false)
-    fun preloadMarqoAsync() {
-        if (!marqoPreloadStarted.compareAndSet(false, true)) return
-        Thread({ marqo.preload() }, "marqo-preload").start()
-    }
 
     /** Why the model failed to load, for a user-visible toast. */
     var loadError: String? = null
@@ -168,7 +153,6 @@ class NsfwClassifier(context: Context) {
             var best: Float? = null
             var failed = false
             val tileScores = mutableListOf<Float>()
-            val hotStarts = mutableListOf<Int>()
             var maxHentai = 0f
             val side = minOf(w, h)
             if (side < 64) {
@@ -197,7 +181,6 @@ class NsfwClassifier(context: Context) {
                     }
                     if (best == null || score > best) best = score
                     tileScores.add(score)
-                    if (score >= BLOCK_THRESHOLD) hotStarts.add(start)
                     if (lastTileHentai > maxHentai) maxHentai = lastTileHentai
                     // 5.6: no early exit at HIGH -- agreement
                     // between tiles is part of the decision, so
@@ -205,55 +188,46 @@ class NsfwClassifier(context: Context) {
                 }
             }
 
-            // 6.4 decision, proven on the user's videos with the
-            // real models (numbers only): explicit fullscreen
-            // frames score GantMan tiles 0.83-1.0, Marqo 0.85-0.95,
-            // but the old chain vetoed them three ways -- face
-            // guard at 40% (explicit frame face 0.45; sleeping
-            // face 0.86, so 60% separates them), full-frame <0.35
-            // veto (explicit full 0.09-0.28 on some frames), and
-            // agreement (one hot tile, Marqo 0.95). AI-couple
-            // frames: Marqo max 0.64 over 48 frames, so Marqo
-            // >=0.8 agreement still protects them.
+            // 5.6 agreement rule: one hot tile is not enough
+            // (beanie frame: top tile 0.71, center 0.33, bottom
+            // 0.02 -- passes). Block-level needs 2 tiles at/above
+            // BLOCK, or one very hot tile (>=0.85) with the
+            // center tile also elevated (>=0.40). A real explicit
+            // image filling much of the screen lights up the
+            // overlapping tiles together. Then the close-up face
+            // guard: a large detected face (sleeping-face frame
+            // scored 0.999 in every tile) caps the score below
+            // BLOCK, unless hentai dominates (drawn explicit
+            // content has no real face to protect).
             var effective = best
-            if (effective != null && effective >= 0.25f) {
-                val fullScore = classifySquashed(scaledFrame) ?: 0f
+            if (effective != null && effective >= BLOCK_THRESHOLD) {
                 val hot = tileScores.count { it >= BLOCK_THRESHOLD }
-                val marqoScore = marqoMax(scaledFrame, hotStarts)
-                val faceVeto = maxHentai < 0.6f * effective &&
-                    hasCloseUpFace(scaledFrame)
-                val allowed = when {
-                    faceVeto -> false
-                    marqoScore == null ->
-                        // Marqo unavailable: old GantMan-only rule.
-                        effective >= BLOCK_THRESHOLD &&
-                            (hot >= 2 || fullScore >= BLOCK_THRESHOLD) &&
-                            fullScore >= 0.35f
-                    effective >= BLOCK_THRESHOLD && marqoScore >= 0.9f -> true
-                    effective >= BLOCK_THRESHOLD &&
-                        marqoScore >= MarqoClassifier.AGREE_THRESHOLD &&
-                        (hot >= 2 || effective >= HIGH_THRESHOLD ||
-                            fullScore >= BLOCK_THRESHOLD) -> true
-                    effective >= HIGH_THRESHOLD && hot >= 2 &&
-                        marqoScore >= 0.45f -> true
-                    // GantMan weak but Marqo certain (tile 0.26,
-                    // Marqo 0.94 on a proven explicit frame).
-                    marqoScore >= 0.9f -> true
-                    else -> false
-                }
-                Log.i(TAG, "candidate tile=$effective full=$fullScore " +
-                    "hot=$hot marqo=$marqoScore faceVeto=$faceVeto " +
-                    "allowed=$allowed")
-                if (allowed) {
-                    if (effective < BLOCK_THRESHOLD)
-                        effective = marqoScore ?: effective
-                    lastScanInstantConfirmed =
-                        (effective >= HIGH_THRESHOLD &&
-                            (marqoScore ?: 0f) >=
-                                MarqoClassifier.AGREE_THRESHOLD) ||
-                            (marqoScore ?: 0f) >= 0.9f
-                } else if (effective >= BLOCK_THRESHOLD) {
+                val center = tileScores.firstOrNull() ?: 0f
+                val agreed = hot >= 2 ||
+                    (effective >= 0.85f && center >= 0.40f)
+                // 5.9 whole-frame context vote: classify the full
+                // frame squashed to 224x224. A tile cropped from a
+                // normal screen (beanie man's face/neck tile 0.43-
+                // 0.71) sits in a frame the model calls strongly
+                // neutral (full 0.14 on the user's video); a real
+                // explicit image filling the screen scores high
+                // whole-frame too. Validated on the user's 75
+                // video frames: 0 block candidates.
+                val fullScore = classifySquashed(scaledFrame) ?: 0f
+                if (!agreed) {
                     effective = BLOCK_THRESHOLD - 0.01f
+                } else if (fullScore < 0.20f && effective < 0.95f) {
+                    effective = BLOCK_THRESHOLD - 0.01f
+                } else if (maxHentai < 0.6f * effective &&
+                    hasCloseUpFace(scaledFrame)) {
+                    effective = BLOCK_THRESHOLD - 0.01f
+                } else {
+                    // Instant block only when tile and whole frame
+                    // agree; otherwise the service waits for a
+                    // second distinct frame.
+                    lastScanInstantConfirmed =
+                        effective >= HIGH_THRESHOLD &&
+                        fullScore >= BLOCK_THRESHOLD
                 }
             }
 
@@ -323,35 +297,6 @@ class NsfwClassifier(context: Context) {
             if (scaled !== software) scaled?.recycle()
             if (software !== bitmap) software?.recycle()
         }
-    }
-
-    /**
-     * 6.4: highest Marqo score over the whole frame and the hot
-     * tiles (a fullscreen image can sit off-center in the
-     * center crop). Null when Marqo is unavailable.
-     */
-    private fun marqoMax(frame: Bitmap, hotStarts: List<Int>): Float? {
-        var best = marqo.classify(frame)
-        val side = minOf(frame.width, frame.height)
-        for (start in hotStarts) {
-            val x = if (frame.width >= frame.height) start else 0
-            val y = if (frame.width >= frame.height) 0 else start
-            var tile: Bitmap? = null
-            val score = try {
-                val t = Bitmap.createBitmap(frame, x, y, side, side)
-                tile = t
-                marqo.classify(t)
-            } catch (e: Throwable) {
-                Log.w(TAG, "Marqo tile failed: ${e.message}")
-                null
-            } finally {
-                if (tile !== frame) tile?.recycle()
-            }
-            if (score != null && (best == null || score > best)) best = score
-            if ((best ?: 0f) >= 0.9f) break
-        }
-        Log.i(TAG, "Marqo second opinion max: $best")
-        return best
     }
 
     /** Whole frame squashed to model size, for the context vote. */
@@ -432,7 +377,7 @@ class NsfwClassifier(context: Context) {
                     for (i in 0 until 896) {
                         val logit = classificators[0][i][0]
                         if (logit < 0f) continue // prob < 0.5
-                        if (regressors[0][i][2] >= 0.60f * 128f) return true
+                        if (regressors[0][i][2] >= 0.40f * 128f) return true
                     }
                 } finally {
                     if (small !== tile) small?.recycle()
