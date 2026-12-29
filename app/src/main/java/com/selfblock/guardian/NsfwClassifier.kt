@@ -38,6 +38,11 @@ class NsfwClassifier(context: Context) {
         // ~0.998 with sexy ~0, so they stay far below the line.
         // Plus the service requiring 2 consecutive positives.
         const val BLOCK_THRESHOLD = 0.55f
+        // 5.0 speed: at/above this, one scan blocks immediately;
+        // 0.55..0.80 still needs 2 consecutive positives. A normal
+        // face/clothed photo scores ~0.001 and sexy alone caps at
+        // 0.5, so neither can reach the fast path.
+        const val HIGH_THRESHOLD = 0.80f
     }
 
     private var interpreter: Interpreter? = null
@@ -57,7 +62,8 @@ class NsfwClassifier(context: Context) {
             buffer.order(ByteOrder.nativeOrder())
             buffer.put(bytes)
             buffer.rewind()
-            interpreter = Interpreter(buffer, Interpreter.Options().setNumThreads(2))
+            interpreter = Interpreter(buffer, Interpreter.Options()
+                .setNumThreads(4).setUseXNNPACK(true))
             Log.i("NsfwClassifier", "NSFW model loaded (${bytes.size} bytes).")
         } catch (e: Throwable) {
             loadError = "${e.javaClass.simpleName}: ${e.message}"
@@ -103,7 +109,9 @@ class NsfwClassifier(context: Context) {
             val long = maxOf(w, h)
             // Tile start positions along the long axis: start,
             // middle, end (overlapping squares, side = short axis).
-            val starts = listOf(0, (long - side) / 2, long - side).distinct()
+            // 5.0: center tile first (where the viewed image
+            // usually is), then top, then bottom.
+            val starts = listOf((long - side) / 2, 0, long - side).distinct()
             for (start in starts) {
                 val x = if (w >= h) start else 0
                 val y = if (w >= h) 0 else start
@@ -113,8 +121,12 @@ class NsfwClassifier(context: Context) {
                 try {
                     val score = classify(tile)
                     if (score != null && (best == null || score > best)) best = score
-                    // Early exit: already clearly over the line.
-                    if (best != null && best >= 0.95f) return best
+                    // Early exit: the service only compares the
+                    // score with the thresholds, so once a tile is
+                    // over the block line the remaining tiles
+                    // cannot change the decision. Skipping them
+                    // is the single biggest scan-time saving.
+                    if (best != null && best >= BLOCK_THRESHOLD) return best
                 } finally {
                     if (tile !== frame) tile.recycle()
                 }
@@ -125,8 +137,32 @@ class NsfwClassifier(context: Context) {
         }
     }
 
+    // 5.0: reused across tiles/scans instead of allocating a
+    // 600KB direct buffer + pixel array per tile. classifyScreen
+    // runs on one background thread and model.run is synchronized,
+    // so sharing is safe.
+    private val inputBuffer: ByteBuffer =
+        ByteBuffer.allocateDirect(4 * INPUT_SIZE * INPUT_SIZE * 3)
+            .order(ByteOrder.nativeOrder())
+    private val pixels = IntArray(INPUT_SIZE * INPUT_SIZE)
+    private val output = Array(1) { FloatArray(5) }
+
     /** Returns weighted explicit probability 0..1, or null if unavailable. */
     fun classify(bitmap: Bitmap): Float? {
+        // Square tile (the normal classifyScreen path): scale
+        // straight to 224x224, no 256-scale + center-crop bitmaps.
+        if (bitmap.width == bitmap.height) {
+            val scaled = if (bitmap.width == INPUT_SIZE) bitmap else
+                Bitmap.createScaledBitmap(bitmap, INPUT_SIZE, INPUT_SIZE, true)
+            try {
+                return runModel(scaled)
+            } catch (e: Throwable) {
+                Log.w("NsfwClassifier", "classify failed: ${e.message}")
+                return null
+            } finally {
+                if (scaled !== bitmap) scaled.recycle()
+            }
+        }
         val model = interpreter ?: return null
         // Aspect-preserving: scale so the SHORTEST side is 256,
         // then center-crop 224x224, instead of squashing tall/wide
@@ -139,13 +175,7 @@ class NsfwClassifier(context: Context) {
         val cropY = ((scaled.height - INPUT_SIZE) / 2).coerceAtLeast(0)
         val cropped = Bitmap.createBitmap(scaled, cropX, cropY, INPUT_SIZE, INPUT_SIZE)
         try {
-            val input = bitmapToByteBuffer(cropped)
-            val output = Array(1) { FloatArray(5) }
-            synchronized(model) { model.run(input, output) }
-            // [drawings, hentai, neutral, porn, sexy]
-            // porn + hentai + half of sexy (see BLOCK_THRESHOLD).
-            return (output[0][1] + output[0][3] + 0.5f * output[0][4])
-                .coerceIn(0f, 1f)
+            return runModel(cropped)
         } catch (e: Throwable) {
             Log.w("NsfwClassifier", "classify failed: ${e.message}")
             return null
@@ -155,20 +185,21 @@ class NsfwClassifier(context: Context) {
         }
     }
 
-    private fun bitmapToByteBuffer(bitmap: Bitmap): ByteBuffer {
-        val buffer = ByteBuffer.allocateDirect(4 * INPUT_SIZE * INPUT_SIZE * 3)
-        buffer.order(ByteOrder.nativeOrder())
-        val pixels = IntArray(INPUT_SIZE * INPUT_SIZE)
+    /** [bitmap] must already be INPUT_SIZE x INPUT_SIZE. */
+    private fun runModel(bitmap: Bitmap): Float? {
+        val model = interpreter ?: return null
         bitmap.getPixels(pixels, 0, INPUT_SIZE, 0, 0, INPUT_SIZE, INPUT_SIZE)
+        inputBuffer.rewind()
         for (pixel in pixels) {
-            val r = (pixel shr 16) and 0xFF
-            val g = (pixel shr 8) and 0xFF
-            val b = pixel and 0xFF
-            buffer.putFloat(r / 255f)
-            buffer.putFloat(g / 255f)
-            buffer.putFloat(b / 255f)
+            inputBuffer.putFloat(((pixel shr 16) and 0xFF) / 255f)
+            inputBuffer.putFloat(((pixel shr 8) and 0xFF) / 255f)
+            inputBuffer.putFloat((pixel and 0xFF) / 255f)
         }
-        buffer.rewind()
-        return buffer
+        inputBuffer.rewind()
+        synchronized(model) { model.run(inputBuffer, output) }
+        // [drawings, hentai, neutral, porn, sexy]
+        // porn + hentai + half of sexy (see BLOCK_THRESHOLD).
+        return (output[0][1] + output[0][3] + 0.5f * output[0][4])
+            .coerceIn(0f, 1f)
     }
 }

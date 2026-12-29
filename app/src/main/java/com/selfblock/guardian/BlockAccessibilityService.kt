@@ -121,7 +121,14 @@ class BlockAccessibilityService : AccessibilityService() {
     // cannot block. A negative scan or an app switch resets.
     private var imagePositiveStreak = 0
     private var imagePositivePackage = ""
-    private var nextScreenshotDelayMs = 2_000L
+    // 5.0 speed: scan about every 1s instead of 2s. Android
+    // rate-limits accessibility screenshots (failure code 3);
+    // if this phone's limit is longer, the delay grows on each
+    // rate-limit failure and eases back down on successes, so
+    // it settles at the fastest interval the phone allows
+    // instead of failing every other tick.
+    private var nextScreenshotDelayMs = 1_000L
+    private var lastScreenshotAttemptAt = 0L
     @Volatile private var screenshotAccessErrorShown = false
 
     // --- Camera-use watch (3.8, icon part removed in 4.0) ---
@@ -254,6 +261,7 @@ class BlockAccessibilityService : AccessibilityService() {
             fg in SETTINGS_PACKAGES || ExcludedApps.isScanExcluded(this, fg) ||
             isPermissionOrInstallerPackage(fg) || isCameraAppPackage(fg)) return
         screenshotInFlight = true
+        lastScreenshotAttemptAt = System.currentTimeMillis()
         try {
             takeScreenshot(
                 Display.DEFAULT_DISPLAY, imageExecutor,
@@ -269,8 +277,10 @@ class BlockAccessibilityService : AccessibilityService() {
                         // accessibility screenshots, so back off.
                         // 6 = secure window: skip quietly, next tick
                         // may be a normal screen again.
-                        nextScreenshotDelayMs =
-                            if (errorCode == 3) 3_500L else 2_000L
+                        if (errorCode == 3) {
+                            nextScreenshotDelayMs =
+                                (nextScreenshotDelayMs + 700L).coerceAtMost(3_500L)
+                        }
                         if (errorCode == 2 && !screenshotAccessErrorShown) {
                             // No screenshot capability: the service
                             // was enabled before this update added
@@ -297,7 +307,8 @@ class BlockAccessibilityService : AccessibilityService() {
     }
 
     private fun classifyScreenshot(result: ScreenshotResult, model: NsfwClassifier, fg: String) {
-        nextScreenshotDelayMs = 2_000L
+        // Screenshot succeeded: ease the interval back toward 1s.
+        nextScreenshotDelayMs = (nextScreenshotDelayMs - 100L).coerceAtLeast(1_000L)
         val hardware = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
         try {
             // Hardware bitmaps cannot be read pixel-by-pixel; copy to
@@ -318,7 +329,14 @@ class BlockAccessibilityService : AccessibilityService() {
                     imagePositivePackage = fg
                     imagePositiveStreak = 1
                 }
-                if (imagePositiveStreak >= 2 &&
+                // 5.0: a high-confidence score (>= 0.80) blocks on
+                // this first scan; a medium score (0.55..0.80)
+                // still needs the second consecutive positive, so
+                // one odd feed frame cannot block. Normal face /
+                // clothed photos score ~0.001, far from either.
+                val confirmed = score >= NsfwClassifier.HIGH_THRESHOLD ||
+                    imagePositiveStreak >= 2
+                if (confirmed &&
                     now - lastImageBlockAt > 10_000L &&
                     fg == lastForegroundPackage) {
                     imagePositiveStreak = 0
@@ -389,7 +407,7 @@ class BlockAccessibilityService : AccessibilityService() {
         // Scanning preference persists across reboot/service restart:
         // if it was on, it resumes here with no consent dialog.
         refreshImageScanning()
-        handler.postDelayed(imageScanLoop, 2_000L)
+        handler.postDelayed(imageScanLoop, 1_000L)
         NotificationHelper.checkPermissionWarnings(this)
         handler.postDelayed(permissionCheckLoop, 5 * 60_000L)
     }
@@ -479,6 +497,15 @@ class BlockAccessibilityService : AccessibilityService() {
             lastForegroundPackage = packageName
             lastScanTime = 0L
             prefs.edit().putString("foreground_package", packageName).apply()
+            // 5.0: opening a new app should not wait for the next
+            // 1s tick before its first image scan. Scan shortly
+            // after the switch (UI settled), unless a screenshot
+            // was just taken -- the rate limit would reject it.
+            if (System.currentTimeMillis() - lastScreenshotAttemptAt >= 900L) {
+                handler.postDelayed({
+                    try { imageScanTick() } catch (_: Throwable) { }
+                }, 350L)
+            }
         }
 
         if (packageName == this.packageName) return // never scan/prompt ourselves
