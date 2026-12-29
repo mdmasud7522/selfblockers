@@ -236,9 +236,6 @@ class MainActivity : Activity() {
                 startActivity(Intent(this, PinUnlockActivity::class.java))
             }
         }
-        findViewById<android.view.View>(R.id.changePinButton).setOnClickListener {
-            showChangePinDialog()
-        }
     }
 
     override fun onRequestPermissionsResult(
@@ -409,7 +406,6 @@ class MainActivity : Activity() {
     private fun updatePinLockState() {
         val hasPin = Protection.hasPin(this)
         val armed = Protection.isArmed(this)
-        val changePin = findViewById<android.view.View>(R.id.changePinButton)
         if (hasPin) {
             pinInput.visibility = android.view.View.GONE
             savePinButton.visibility = android.view.View.GONE
@@ -418,83 +414,13 @@ class MainActivity : Activity() {
                 "\uD83D\uDD12 A PIN is already set and locked."
             else
                 "\uD83D\uDD12 PIN is set. Protection is OFF -- tap 'Turn protection on' to resume."
-            changePin.visibility = android.view.View.VISIBLE
         } else {
             pinInput.visibility = android.view.View.VISIBLE
             savePinButton.visibility = android.view.View.VISIBLE
             pinLockedText.visibility = android.view.View.GONE
-            changePin.visibility = android.view.View.GONE
         }
         findViewById<TextView>(R.id.unlockButtonText).text =
             if (hasPin && !armed) "Turn protection on" else "Turn protection off"
-    }
-
-    /**
-     * Change PIN (5.4, user rule): the new-PIN fields and the save
-     * button stay DISABLED until the current PIN is entered and
-     * verified. Wrong or absent current PIN keeps them disabled --
-     * there is no way to change the PIN without the old one.
-     * Cancel changes nothing.
-     */
-    private fun showChangePinDialog() {
-        val prefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
-        val stored = prefs.getString("pin_hash", null) ?: return
-        val pad = (20 * resources.displayMetrics.density).toInt()
-        fun pinField(hint: String) = EditText(this).apply {
-            this.hint = hint
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER or
-                android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
-            setPadding(pad / 2, pad / 2, pad / 2, pad / 2)
-        }
-        val current = pinField("Current PIN")
-        val newPin = pinField("New PIN (at least 4 digits)")
-        val confirm = pinField("Confirm new PIN")
-        val status = TextView(this).apply {
-            text = "Enter your current PIN first."
-        }
-        val verify = Button(this).apply { text = "Verify current PIN" }
-        val save = Button(this).apply { text = "Save new PIN" }
-        // Disabled until the current PIN is verified.
-        newPin.isEnabled = false; confirm.isEnabled = false; save.isEnabled = false
-        newPin.alpha = 0.4f; confirm.alpha = 0.4f; save.alpha = 0.4f
-        var verified = false
-        verify.setOnClickListener {
-            if (hash(current.text.toString()) == stored) {
-                verified = true
-                current.isEnabled = false; verify.isEnabled = false
-                newPin.isEnabled = true; confirm.isEnabled = true; save.isEnabled = true
-                newPin.alpha = 1f; confirm.alpha = 1f; save.alpha = 1f
-                status.text = "Current PIN verified. Set the new PIN."
-            } else {
-                status.text = "Wrong current PIN. Change PIN stays disabled."
-            }
-        }
-        val layout = android.widget.LinearLayout(this).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            setPadding(pad, pad / 2, pad, 0)
-            addView(current); addView(verify); addView(status)
-            addView(newPin); addView(confirm); addView(save)
-        }
-        val dialog = android.app.AlertDialog.Builder(this)
-            .setTitle("Change PIN")
-            .setView(layout)
-            .setNegativeButton("Cancel", null)
-            .create()
-        save.setOnClickListener {
-            if (!verified) return@setOnClickListener
-            val n = newPin.text.toString()
-            when {
-                n.length < 4 -> status.text = "Use at least 4 digits."
-                n != confirm.text.toString() ->
-                    status.text = "New PIN and confirm do not match."
-                else -> {
-                    prefs.edit().putString("pin_hash", hash(n)).apply()
-                    Toast.makeText(this, "PIN changed.", Toast.LENGTH_SHORT).show()
-                    dialog.dismiss()
-                }
-            }
-        }
-        dialog.show()
     }
 
     private fun hash(input: String): String {
