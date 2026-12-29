@@ -124,8 +124,8 @@ android {
         applicationId = "com.selfblock.guardian"
         minSdk = 26
         targetSdk = 34
-        versionCode = 56
-        versionName = "6.5"
+        versionCode = 57
+        versionName = "6.6"
     }
 
     signingConfigs {

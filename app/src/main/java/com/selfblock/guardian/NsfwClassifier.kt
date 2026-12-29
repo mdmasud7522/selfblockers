@@ -188,35 +188,30 @@ class NsfwClassifier(context: Context) {
                 }
             }
 
-            // 5.6 agreement rule: one hot tile is not enough
-            // (beanie frame: top tile 0.71, center 0.33, bottom
-            // 0.02 -- passes). Block-level needs 2 tiles at/above
-            // BLOCK, or one very hot tile (>=0.85) with the
-            // center tile also elevated (>=0.40). A real explicit
-            // image filling much of the screen lights up the
-            // overlapping tiles together. Then the close-up face
-            // guard: a large detected face (sleeping-face frame
-            // scored 0.999 in every tile) caps the score below
-            // BLOCK, unless hentai dominates (drawn explicit
-            // content has no real face to protect).
+            // 6.6 agreement rule (no second model): the center
+            // tile must not agree with itself. The old rule
+            // (one tile >=0.85 with center >=0.40) passed AI-art
+            // romantic frames where the hot tile WAS the center
+            // (porn 0.77-0.89, full-frame only 0.30-0.43).
+            // Block-level now needs 2 distinct hot tiles, or a
+            // hot tile AND the whole frame both >= BLOCK. The
+            // whole-frame veto is <0.35, except when 2 distinct
+            // tiles are very hot (>=0.85): measured explicit
+            // frames had tiles 0.91-1.0 with full-frame as low
+            // as 0.01-0.28, and those must still block. Then
+            // the close-up face guard caps the score below
+            // BLOCK, unless hentai dominates.
             var effective = best
             if (effective != null && effective >= BLOCK_THRESHOLD) {
                 val hot = tileScores.count { it >= BLOCK_THRESHOLD }
-                val center = tileScores.firstOrNull() ?: 0f
-                val agreed = hot >= 2 ||
-                    (effective >= 0.85f && center >= 0.40f)
-                // 5.9 whole-frame context vote: classify the full
-                // frame squashed to 224x224. A tile cropped from a
-                // normal screen (beanie man's face/neck tile 0.43-
-                // 0.71) sits in a frame the model calls strongly
-                // neutral (full 0.14 on the user's video); a real
-                // explicit image filling the screen scores high
-                // whole-frame too. Validated on the user's 75
-                // video frames: 0 block candidates.
+                val veryHot = tileScores.count { it >= 0.85f }
                 val fullScore = classifySquashed(scaledFrame) ?: 0f
+                val agreed = hot >= 2 ||
+                    (effective >= BLOCK_THRESHOLD &&
+                        fullScore >= BLOCK_THRESHOLD)
                 if (!agreed) {
                     effective = BLOCK_THRESHOLD - 0.01f
-                } else if (fullScore < 0.20f && effective < 0.95f) {
+                } else if (fullScore < 0.35f && veryHot < 2) {
                     effective = BLOCK_THRESHOLD - 0.01f
                 } else if (maxHentai < 0.6f * effective &&
                     hasCloseUpFace(scaledFrame)) {
