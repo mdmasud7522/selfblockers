@@ -76,6 +76,9 @@ class NsfwClassifier(context: Context) {
     private var lastHeight = 0
     private var lastScore: Float? = null
     private var lastTileHentai = 0f
+    // 6.8: full class vector of the last tile run, for the
+    // close-up rule (porn/neutral/sexy split matters there).
+    private var lastClasses = FloatArray(5)
 
     /** 5.9: false when classifyScreen returned the cached score
      *  for an unchanged frame. The service must not count the
@@ -170,6 +173,7 @@ class NsfwClassifier(context: Context) {
             var failed = false
             val tileScores = mutableListOf<Float>()
             var maxHentai = 0f
+            var centerClasses: FloatArray? = null
             val hotStarts = mutableListOf<Int>()
             val side = minOf(w, h)
             if (side < 64) {
@@ -199,6 +203,7 @@ class NsfwClassifier(context: Context) {
                     if (best == null || score > best) best = score
                     tileScores.add(score)
                     if (score >= BLOCK_THRESHOLD) hotStarts.add(start)
+                    if (centerClasses == null) centerClasses = lastClasses.copyOf()
                     if (lastTileHentai > maxHentai) maxHentai = lastTileHentai
                     // 6.7 early decision: two distinct hot tiles
                     // already satisfy agreement; a third tile
@@ -222,7 +227,7 @@ class NsfwClassifier(context: Context) {
             // the close-up face guard caps the score below
             // BLOCK, unless hentai dominates.
             var effective = best
-            if (effective != null && effective >= BLOCK_THRESHOLD) {
+            if (effective != null && effective >= 0.40f) {
                 val hot = tileScores.count { it >= BLOCK_THRESHOLD }
                 val veryHot = tileScores.count { it >= 0.85f }
                 // 6.7: two very hot distinct tiles are decisive;
@@ -231,9 +236,20 @@ class NsfwClassifier(context: Context) {
                 val fullScore = if (veryHot >= 2) -1f
                     else classifySquashed(scaledFrame) ?: 0f
                 val agreed = hot >= 2 || fullScore >= BLOCK_THRESHOLD
-                if (!agreed) {
-                    effective = BLOCK_THRESHOLD - 0.01f
-                } else if (fullScore >= 0f && fullScore < 0.35f && veryHot < 2) {
+                val standardAllowed = agreed &&
+                    !(fullScore >= 0f && fullScore < 0.35f && veryHot < 2)
+                if (!standardAllowed &&
+                    isCloseUpExplicit(scaledFrame, centerClasses)) {
+                    // 6.8 close-up rule (below): measured missed
+                    // frames had center porn 0.41-0.78, neutral
+                    // 0.22-0.59, sexy ~0, single hot tile, full
+                    // frame 0.03-0.35 -- agreement/full veto
+                    // killed them. Normal reels center <=0.31.
+                    // Not instant: persistence confirm (~450ms)
+                    // still applies, so a passing frame in a
+                    // scroll does not block.
+                    effective = maxOf(effective, 0.60f)
+                } else if (!standardAllowed) {
                     effective = BLOCK_THRESHOLD - 0.01f
                 } else if (maxHentai < 0.6f * effective &&
                     hasCloseUpFace(scaledFrame, hotStarts)) {
@@ -315,6 +331,39 @@ class NsfwClassifier(context: Context) {
             if (scaled !== software) scaled?.recycle()
             if (software !== bitmap) software?.recycle()
         }
+    }
+
+
+    /**
+     * 6.8: single-object close-up the tile agreement misses.
+     * Center tile porn+hentai >= 0.40 with neutral <= 0.62 and
+     * sexy <= 0.10 (measured missed frames; normal reels center
+     * score <= 0.31, sleeping face is stopped by the face
+     * guard), plus a 50%-zoom tile at quarter/half/three-quarter
+     * height scoring >= 0.25, so the explicit region must also
+     * read hot at a second scale. Only run on candidates in
+     * [0.40, agreement-failed), so normal scans pay nothing.
+     */
+    private fun isCloseUpExplicit(frame: Bitmap, center: FloatArray?): Boolean {
+        val c = center ?: return false
+        if (c[1] + c[3] < 0.40f || c[2] > 0.62f || c[4] > 0.10f) return false
+        if (hasCloseUpFace(frame)) return false
+        val side = minOf(frame.width, frame.height)
+        val zs = (side / 2).coerceAtLeast(64)
+        if (zs > frame.width || zs > frame.height) return false
+        for (fy in floatArrayOf(0.25f, 0.5f, 0.75f)) {
+            val x = ((frame.width - zs) / 2).coerceIn(0, frame.width - zs)
+            val y = (frame.height * fy - zs / 2).toInt()
+                .coerceIn(0, frame.height - zs)
+            var tile: Bitmap? = null
+            val score = try {
+                val t = Bitmap.createBitmap(frame, x, y, zs, zs)
+                tile = t
+                classify(t)
+            } catch (e: Throwable) { null } finally { tile?.recycle() }
+            if (score != null && score >= 0.25f) return true
+        }
+        return false
     }
 
     /** Whole frame squashed to model size, for the context vote. */
@@ -451,6 +500,7 @@ class NsfwClassifier(context: Context) {
         model.run(inputBuffer, output)
         // [drawings, hentai, neutral, porn, sexy]; drawings ignored.
         lastTileHentai = output[0][1]
+        lastClasses = output[0].copyOf()
         return (output[0][1] + output[0][3] + 0.25f * output[0][4])
             .coerceIn(0f, 1f)
     }
