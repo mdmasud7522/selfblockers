@@ -12,7 +12,13 @@ Committed base64-encoded in split parts under `app/model/`
 SHA-256 of the decoded model:
 `380f98f7685f9d8a386f8cc595b6dfcb972989aae3d1b8b270d3a4a5b96fab40`
 
-The model runs entirely on-device; no image or data leaves the phone.
+The close-up face guard uses MediaPipe BlazeFace short-range
+(`blaze_face_short_range.tflite`, Apache License 2.0,
+https://developers.google.com/mediapipe), committed base64 under
+`app/model/blazeface.tflite.b64` and decoded to
+`app/src/main/assets/blazeface.tflite` at build time.
+
+The models run entirely on-device; no image or data leaves the phone.
 
 ## License (nsfw_model, MIT)
 

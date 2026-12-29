@@ -34,15 +34,23 @@ class NsfwClassifier(context: Context) {
         // user had just reported detection feeling late, and
         // v5.0's 4-thread XNNPACK inference was part of the fix.
         private const val NUM_THREADS = 4
-        // score = porn + hentai + 0.5 * sexy. Sexy alone cannot
-        // block (max contribution 0.5 < 0.55). The service requires
-        // 2 consecutive positives between BLOCK and HIGH.
+        // 5.6 false positives proven on the user's video with
+        // this exact model: a beanie man's neck/face tile scored
+        // porn 0.69 and a sleeping woman's face close-up porn
+        // 0.77 + hentai 0.23 (score 0.999) -- the porn class
+        // itself fires on close-up skin, sexy weight was not the
+        // cause. score = porn + hentai + 0.25 * sexy, and a
+        // block now needs tile agreement (see classifyScreen)
+        // plus a close-up face guard. Sexy alone cannot block.
         const val BLOCK_THRESHOLD = 0.55f
         // At/above this, one scan blocks immediately.
         const val HIGH_THRESHOLD = 0.80f
     }
 
     private var interpreter: Interpreter? = null
+    private var faceInterpreter: Interpreter? = null
+    private var faceLoadTried = false
+    private val appContext = context.applicationContext
 
     /** Why the model failed to load, for a user-visible toast. */
     var loadError: String? = null
@@ -62,6 +70,7 @@ class NsfwClassifier(context: Context) {
     private var lastWidth = 0
     private var lastHeight = 0
     private var lastScore: Float? = null
+    private var lastTileHentai = 0f
 
     init {
         try {
@@ -125,9 +134,12 @@ class NsfwClassifier(context: Context) {
 
             var best: Float? = null
             var failed = false
+            val tileScores = mutableListOf<Float>()
+            var maxHentai = 0f
             val side = minOf(w, h)
             if (side < 64) {
                 best = classify(scaledFrame)
+                if (best != null) tileScores.add(best)
             } else {
                 val long = maxOf(w, h)
                 val starts = listOf((long - side) / 2, 0, long - side).distinct()
@@ -150,14 +162,41 @@ class NsfwClassifier(context: Context) {
                         continue
                     }
                     if (best == null || score > best) best = score
-                    // Stop only at HIGH: a later tile can still move
-                    // a BLOCK-level result to an immediate block.
-                    if (score >= HIGH_THRESHOLD) break
+                    tileScores.add(score)
+                    if (lastTileHentai > maxHentai) maxHentai = lastTileHentai
+                    // 5.6: no early exit at HIGH -- agreement
+                    // between tiles is part of the decision, so
+                    // all tiles are always scored (still 3 tiles).
+                }
+            }
+
+            // 5.6 agreement rule: one hot tile is not enough
+            // (beanie frame: top tile 0.71, center 0.33, bottom
+            // 0.02 -- passes). Block-level needs 2 tiles at/above
+            // BLOCK, or one very hot tile (>=0.85) with the
+            // center tile also elevated (>=0.40). A real explicit
+            // image filling much of the screen lights up the
+            // overlapping tiles together. Then the close-up face
+            // guard: a large detected face (sleeping-face frame
+            // scored 0.999 in every tile) caps the score below
+            // BLOCK, unless hentai dominates (drawn explicit
+            // content has no real face to protect).
+            var effective = best
+            if (effective != null && effective >= BLOCK_THRESHOLD) {
+                val hot = tileScores.count { it >= BLOCK_THRESHOLD }
+                val center = tileScores.firstOrNull() ?: 0f
+                val agreed = hot >= 2 ||
+                    (effective >= 0.85f && center >= 0.40f)
+                if (!agreed) {
+                    effective = BLOCK_THRESHOLD - 0.01f
+                } else if (maxHentai < 0.6f * effective &&
+                    hasCloseUpFace(scaledFrame)) {
+                    effective = BLOCK_THRESHOLD - 0.01f
                 }
             }
 
             // Cache only complete results, or decisive ones.
-            val result = best
+            val result = effective
             if (result != null && (!failed || result >= HIGH_THRESHOLD)) {
                 val swap = lastPixels
                 lastPixels = currentPixels
@@ -224,6 +263,85 @@ class NsfwClassifier(context: Context) {
         }
     }
 
+    /**
+     * True when a large face dominates a tile (BlazeFace box at
+     * least 55% of the tile width, confidence >= 0.6). Only run
+     * on block candidates, so normal scans pay nothing. Proven
+     * on the user's video frames with this exact model: the
+     * sleeping-face frame gives p=0.79, box 77% of tile; every
+     * other frame box <=35% or p<0.6. MediaPipe BlazeFace
+     * short-range (Apache-2.0, see MODEL_NOTICE.md), 230 KB,
+     * runs on the same TFLite runtime.
+     */
+    private fun hasCloseUpFace(frame: Bitmap): Boolean {
+        return try {
+            if (!faceLoadTried) {
+                faceLoadTried = true
+                val bytes = appContext.assets.open("blazeface.tflite")
+                    .use { it.readBytes() }
+                val buffer = ByteBuffer.allocateDirect(bytes.size)
+                buffer.order(ByteOrder.nativeOrder())
+                buffer.put(bytes); buffer.rewind()
+                faceInterpreter = Interpreter(buffer,
+                    Interpreter.Options().setNumThreads(2))
+            }
+            val model = faceInterpreter ?: return false
+            val side = minOf(frame.width, frame.height)
+            if (side < 64) return false
+            val long = maxOf(frame.width, frame.height)
+            val starts = listOf((long - side) / 2, 0, long - side).distinct()
+            val input = ByteBuffer.allocateDirect(4 * 128 * 128 * 3)
+                .order(ByteOrder.nativeOrder())
+            val px = IntArray(128 * 128)
+            for (start in starts) {
+                val x = if (frame.width >= frame.height) start else 0
+                val y = if (frame.width >= frame.height) 0 else start
+                var tile: Bitmap? = null
+                var small: Bitmap? = null
+                try {
+                    val t = Bitmap.createBitmap(frame, x, y, side, side)
+                    tile = t
+                    val sm = Bitmap.createScaledBitmap(t, 128, 128, true)
+                    small = sm
+                    sm.getPixels(px, 0, 128, 0, 0, 128, 128)
+                    input.rewind()
+                    for (pixel in px) {
+                        input.putFloat(((pixel shr 16) and 0xFF) / 127.5f - 1f)
+                        input.putFloat(((pixel shr 8) and 0xFF) / 127.5f - 1f)
+                        input.putFloat((pixel and 0xFF) / 127.5f - 1f)
+                    }
+                    input.rewind()
+                    val regressors = Array(1) { Array(896) { FloatArray(16) } }
+                    val classificators = Array(1) { Array(896) { FloatArray(1) } }
+                    val outputs = HashMap<Int, Any>()
+                    // Output order is not guaranteed; identify by shape.
+                    for (i in 0 until model.outputTensorCount) {
+                        val shape = model.getOutputTensor(i).shape()
+                        outputs[i] = if (shape.size == 3 && shape[2] == 16)
+                            regressors else classificators
+                    }
+                    model.runForMultipleInputsOutputs(arrayOf<Any>(input), outputs)
+                    var bestIdx = -1
+                    var bestLogit = Float.NEGATIVE_INFINITY
+                    for (i in 0 until 896) {
+                        val logit = classificators[0][i][0]
+                        if (logit > bestLogit) { bestLogit = logit; bestIdx = i }
+                    }
+                    val prob = 1f / (1f + kotlin.math.exp(-bestLogit))
+                    val boxWidth = regressors[0][bestIdx][2]
+                    if (prob >= 0.6f && boxWidth >= 0.55f * 128f) return true
+                } finally {
+                    if (small !== tile) small?.recycle()
+                    if (tile !== frame) tile?.recycle()
+                }
+            }
+            false
+        } catch (e: Throwable) {
+            Log.w(TAG, "face guard failed: ${e.message}")
+            false
+        }
+    }
+
     /** Hardware bitmaps cannot be read with getPixels, so copy them. */
     private fun toSoftware(bitmap: Bitmap): Bitmap? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
@@ -243,8 +361,9 @@ class NsfwClassifier(context: Context) {
         }
         inputBuffer.rewind()
         model.run(inputBuffer, output)
-        // [drawings, hentai, neutral, porn, sexy]
-        return (output[0][1] + output[0][3] + 0.5f * output[0][4])
+        // [drawings, hentai, neutral, porn, sexy]; drawings ignored.
+        lastTileHentai = output[0][1]
+        return (output[0][1] + output[0][3] + 0.25f * output[0][4])
             .coerceIn(0f, 1f)
     }
 }

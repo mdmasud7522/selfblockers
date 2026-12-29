@@ -30,6 +30,17 @@ if (modelB64Parts.size == 8) {
     }
 }
 
+// BlazeFace face-guard model (5.6): base64 under app/model/,
+// decoded into assets at build time like the NSFW model.
+val faceB64 = file("model/blazeface.tflite.b64")
+val faceFile = file("src/main/assets/blazeface.tflite")
+if (faceB64.exists()) {
+    val bytes = Base64.getMimeDecoder().decode(faceB64.readText())
+    if (!faceFile.exists() || faceFile.length() != bytes.size.toLong()) {
+        faceFile.writeBytes(bytes)
+    }
+}
+
 // Launcher icon: the original green/white shield logo (same artwork as
 // res/drawable/ic_launcher_simple.xml), generated into legacy/round
 // mipmap PNGs at build time. The shield is scaled to 62% around the
@@ -112,8 +123,8 @@ android {
         applicationId = "com.selfblock.guardian"
         minSdk = 26
         targetSdk = 34
-        versionCode = 46
-        versionName = "5.5"
+        versionCode = 47
+        versionName = "5.6"
     }
 
     signingConfigs {

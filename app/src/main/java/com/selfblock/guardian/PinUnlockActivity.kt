@@ -17,44 +17,11 @@ class PinUnlockActivity : Activity() {
         val pinInput = findViewById<EditText>(R.id.pinInput)
         val error = findViewById<TextView>(R.id.pinError)
 
-        // Change PIN lives inside this 'I know the PIN' flow
-        // (5.5, user placement): new-PIN fields and the Change
-        // PIN button stay DISABLED until the current PIN above
-        // is verified. Wrong/absent current PIN keeps them
-        // disabled -- no changing without the old PIN.
-        val newPinInput = findViewById<EditText>(R.id.newPinInput)
-        val confirmPinInput = findViewById<EditText>(R.id.confirmPinInput)
-        val changePinButton = findViewById<Button>(R.id.changePinButton)
-        var currentPinVerified = false
-        findViewById<Button>(R.id.verifyPinButton).setOnClickListener {
-            val stored = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
-                .getString("pin_hash", null)
-            if (stored != null && hash(pinInput.text.toString()) == stored) {
-                currentPinVerified = true
-                pinInput.isEnabled = false
-                for (v in listOf(newPinInput, confirmPinInput, changePinButton)) {
-                    v.isEnabled = true; v.alpha = 1f
-                }
-                error.text = "Current PIN verified. Set the new PIN."
-            } else {
-                error.text = "Wrong PIN. Change PIN stays disabled."
-            }
-        }
-        changePinButton.setOnClickListener {
-            if (!currentPinVerified) return@setOnClickListener
-            val n = newPinInput.text.toString()
-            when {
-                n.length < 4 -> error.text = "Use at least 4 digits."
-                n != confirmPinInput.text.toString() ->
-                    error.text = "New PIN and confirm do not match."
-                else -> {
-                    getSharedPreferences("guardian_prefs", MODE_PRIVATE).edit()
-                        .putString("pin_hash", hash(n)).apply()
-                    android.widget.Toast.makeText(
-                        this, "PIN changed.", android.widget.Toast.LENGTH_SHORT).show()
-                    finish()
-                }
-            }
+        // 5.6: Change PIN opens its own page (user: the disabled
+        // in-page fields looked ugly). Old PIN is still a must,
+        // entered on that page.
+        findViewById<Button>(R.id.changePinButton).setOnClickListener {
+            startActivity(Intent(this, ChangePinActivity::class.java))
         }
 
         findViewById<Button>(R.id.unlockButton).setOnClickListener {
