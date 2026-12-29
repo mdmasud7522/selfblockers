@@ -138,17 +138,25 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "Image scanning needs Android 11 or newer. Keyword blocking still works.", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
-            val hasModel = try {
-                assets.open("nsfw_model.tflite").use { it.read() >= 0 }
-            } catch (_: Exception) { false }
-            if (!hasModel) {
-                Toast.makeText(this, "Image scanning model is not installed yet. Keyword blocking still works.", Toast.LENGTH_LONG).show()
-                return@setOnClickListener
-            }
+            // Accessibility first (4.9): scanning runs inside the
+            // accessibility service, so without it nothing can start.
+            // This check used to sit AFTER the model check, and the
+            // model check still named the pre-4.8 asset
+            // "nsfw_model.tflite" -- renamed to nsfw5_model.tflite in
+            // 4.8 -- so it always failed and tapping Start scanning
+            // always said "model is not installed yet", even with
+            // Accessibility off. That was the 4.8 scanning failure.
             val service = BlockAccessibilityService.instance
             if (service == null) {
                 Toast.makeText(this, "Turn Accessibility on first, then tap Start scanning.", Toast.LENGTH_LONG).show()
                 refreshStatusIndicators()
+                return@setOnClickListener
+            }
+            val hasModel = try {
+                assets.open("nsfw5_model.tflite").use { it.read() >= 0 }
+            } catch (_: Exception) { false }
+            if (!hasModel) {
+                Toast.makeText(this, "Image scanning model is not installed yet. Keyword blocking still works.", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
             service.refreshImageScanning()
