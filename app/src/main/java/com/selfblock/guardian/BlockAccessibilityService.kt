@@ -225,7 +225,7 @@ class BlockAccessibilityService : AccessibilityService() {
             ImageScanning.setRunning(this, false)
             return
         }
-        if (!ImageScanning.isEnabled(this)) {
+        if (!Protection.isArmed(this) || !ImageScanning.isEnabled(this)) {
             ImageScanning.setRunning(this, false)
             return
         }
@@ -273,7 +273,7 @@ class BlockAccessibilityService : AccessibilityService() {
         // Camera in use (e.g. identity verification): pause
         // classification entirely, resume when it is released.
         if (cameraInUse) return
-        if (!ImageScanning.isEnabled(this)) {
+        if (!Protection.isArmed(this) || !ImageScanning.isEnabled(this)) {
             if (ImageScanning.isRunning) ImageScanning.setRunning(this, false)
             return
         }
@@ -579,6 +579,10 @@ class BlockAccessibilityService : AccessibilityService() {
             return
         }
         if (promptingForPackage == packageName) promptingForPackage = ""
+
+        // Protection paused (5.4): keyword scanning stops too.
+        // Timer/App Lock above are separate features and stay.
+        if (!isProtectionArmed(prefs)) return
 
         // SCANNING exclusion (banking/financial/crypto/notes/launcher):
         // no keyword scan at all while such an app is foreground. This
@@ -936,7 +940,7 @@ class BlockAccessibilityService : AccessibilityService() {
     }
 
     private fun isProtectionArmed(prefs: SharedPreferences): Boolean =
-        prefs.getString("pin_hash", null) != null
+        Protection.isArmed(this)
 
     private fun isSelfAppInfoScreen(event: AccessibilityEvent): Boolean {
         val sb = StringBuilder()

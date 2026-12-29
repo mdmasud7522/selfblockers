@@ -161,16 +161,16 @@ object NotificationHelper {
      */
     fun checkPermissionWarnings(context: Context) {
         val prefs = context.getSharedPreferences("guardian_prefs", Context.MODE_PRIVATE)
-        val armed = prefs.getString("pin_hash", null) != null
+        val armed = Protection.isArmed(context)
 
         updateWarning(
-            context, ID_ACCESSIBILITY, missing = !isAccessibilityEnabled(context),
+            context, ID_ACCESSIBILITY, missing = armed && !isAccessibilityEnabled(context),
             title = "Accessibility is off",
             text = "Self Controller cannot block anything. Tap to turn Accessibility on.",
             intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
         )
         updateWarning(
-            context, ID_OVERLAY, missing = !Settings.canDrawOverlays(context),
+            context, ID_OVERLAY, missing = armed && !Settings.canDrawOverlays(context),
             title = "Display over other apps is off",
             text = "Block screens cannot appear. Tap to allow display over other apps.",
             intent = Intent(

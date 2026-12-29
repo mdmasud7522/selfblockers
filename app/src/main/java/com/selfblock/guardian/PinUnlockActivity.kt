@@ -1,8 +1,6 @@
 package com.selfblock.guardian
 
 import android.app.Activity
-import android.app.admin.DevicePolicyManager
-import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Button
@@ -30,18 +28,21 @@ class PinUnlockActivity : Activity() {
             }
 
             if (hash(entered) == stored) {
+                // 5.4 pause, not teardown: PIN stays set, Device
+                // Admin stays as it is, scanning preference is
+                // remembered. Only the armed flag goes off, so
+                // guards/scanning pause and tiles toggle freely;
+                // 'Turn protection on' resumes with no new PIN.
+                // Before, this deleted the PIN, deactivated admin
+                // and cleared scanning, forcing full re-setup.
                 DeviceOwnerHelper.unlockUninstall(this)
-                val dpm = getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager
-                val admin = ComponentName(this, MyDeviceAdminReceiver::class.java)
-                if (dpm.isAdminActive(admin)) {
-                    dpm.removeActiveAdmin(admin)
-                }
-                // Legitimate PIN flow is the only way to stop scanning.
-                prefs.edit().remove("pin_hash")
-                    .putBoolean(ImageScanning.KEY_IMAGE_SCAN_ENABLED, false)
-                    .apply()
+                Protection.setArmed(this, false)
+                BlockAccessibilityService.instance?.refreshImageScanning()
                 ImageScanning.setRunning(this, false)
-                startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                android.widget.Toast.makeText(this,
+                    "Protection is OFF. Your PIN is kept -- tap 'Turn protection on' to resume.",
+                    android.widget.Toast.LENGTH_LONG).show()
+                startActivity(Intent(this, MainActivity::class.java))
                 finish()
             } else {
                 error.text = "Wrong PIN."
