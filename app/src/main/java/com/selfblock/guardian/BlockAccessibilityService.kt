@@ -143,6 +143,8 @@ class BlockAccessibilityService : AccessibilityService() {
     @Volatile private var nsfwClassifier: NsfwClassifier? = null
     @Volatile private var nsfwLoading = false
     @Volatile private var screenshotInFlight = false
+    @Volatile private var screenshotInFlightAt = 0L
+    @Volatile private var cameraInUseSince = 0L
     private var lastImageBlockAt = 0L
     // 4.7: image false positives (Facebook Lite feed blocked
     // with no reason shown). One positive scan no longer
@@ -284,7 +286,18 @@ class BlockAccessibilityService : AccessibilityService() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         // Camera in use (e.g. identity verification): pause
         // classification entirely, resume when it is released.
-        if (cameraInUse) return
+        // 6.9 self-heal: a missed availability callback must
+        // not pause scanning forever (notification still says
+        // scanning on). Cap the pause at 2 minutes.
+        if (cameraInUse) {
+            if (cameraInUseSince == 0L) {
+                cameraInUseSince = System.currentTimeMillis()
+            }
+            if (System.currentTimeMillis() - cameraInUseSince < 120_000L) return
+            cameraInUse = false
+            synchronized(unavailableCameras) { unavailableCameras.clear() }
+        }
+        cameraInUseSince = 0L
         if (!Protection.isArmed(this) || !ImageScanning.isEnabled(this)) {
             if (ImageScanning.isRunning) ImageScanning.setRunning(this, false)
             return
@@ -295,6 +308,14 @@ class BlockAccessibilityService : AccessibilityService() {
             return
         }
         if (!ImageScanning.isRunning && !screenshotAccessErrorShown) refreshImageScanning()
+        // 6.9 self-heal: if a screenshot callback never arrives,
+        // screenshotInFlight stayed true and scanning died
+        // silently while the status icon stayed on. Reset
+        // after 3s so the next tick can scan again.
+        if (screenshotInFlight &&
+            System.currentTimeMillis() - screenshotInFlightAt > 3_000L) {
+            screenshotInFlight = false
+        }
         if (screenshotInFlight || overlayShowing || promptShowing) return
         if (System.currentTimeMillis() - lastScreenshotAttemptAt <
             nextScreenshotDelayMs) return
@@ -305,6 +326,7 @@ class BlockAccessibilityService : AccessibilityService() {
             fg in SETTINGS_PACKAGES || ExcludedApps.isScanExcluded(this, fg) ||
             isPermissionOrInstallerPackage(fg) || isCameraAppPackage(fg)) return
         screenshotInFlight = true
+        screenshotInFlightAt = System.currentTimeMillis()
         lastScreenshotAttemptAt = System.currentTimeMillis()
         try {
             takeScreenshot(
@@ -445,6 +467,7 @@ class BlockAccessibilityService : AccessibilityService() {
         // Scanning preference persists across reboot/service restart:
         // if it was on, it resumes here with no consent dialog.
         refreshImageScanning()
+        handler.removeCallbacks(imageScanLoop)
         handler.postDelayed(imageScanLoop, 1_000L)
         NotificationHelper.checkPermissionWarnings(this)
         handler.postDelayed(permissionCheckLoop, 5 * 60_000L)

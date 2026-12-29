@@ -213,52 +213,48 @@ class NsfwClassifier(context: Context) {
                 }
             }
 
-            // 6.6 agreement rule (no second model): the center
-            // tile must not agree with itself. The old rule
-            // (one tile >=0.85 with center >=0.40) passed AI-art
-            // romantic frames where the hot tile WAS the center
-            // (porn 0.77-0.89, full-frame only 0.30-0.43).
-            // Block-level now needs 2 distinct hot tiles, or a
-            // hot tile AND the whole frame both >= BLOCK. The
-            // whole-frame veto is <0.35, except when 2 distinct
-            // tiles are very hot (>=0.85): measured explicit
-            // frames had tiles 0.91-1.0 with full-frame as low
-            // as 0.01-0.28, and those must still block. Then
-            // the close-up face guard caps the score below
-            // BLOCK, unless hentai dominates.
+            // 6.9 SIMPLIFIED decision. Honest history: 5.6-6.8
+            // stacked vetoes tuned frame-by-frame to the last
+            // false-block video (tile agreement, whole-frame
+            // veto, face guard, close-up rule). Each veto saved
+            // that video and narrowed detection for the next
+            // kind of image. Measured 2026-12-29 on the user's
+            // NEW explicit video: tiles score 0.81-1.0, the
+            // model itself is not the weak point -- the veto
+            // chain and a scan pipeline that can stall silently
+            // are. So: trust the model as designed. Block when
+            // the best tile is hot with any support (second
+            // tile, whole frame, or itself very hot), or the
+            // top two tiles average hot. No whole-frame veto.
+            // Face guard only for a face filling most of the
+            // tile AND a not-decisive score (sleeping-face
+            // frame: face 0.85 of tile; explicit frames with
+            // faces measured <=0.39, so 0.40 was far too eager
+            // to veto). Close-up rule kept as an extra
+            // candidate path. Persistence confirm in the
+            // service still stops one passing scroll frame.
             var effective = best
             if (effective != null && effective >= 0.40f) {
-                val hot = tileScores.count { it >= BLOCK_THRESHOLD }
+                val sorted = tileScores.sortedDescending()
+                val second = sorted.getOrElse(1) { 0f }
                 val veryHot = tileScores.count { it >= 0.85f }
-                // 6.7: two very hot distinct tiles are decisive;
-                // the whole-frame vote cannot veto them (6.6
-                // rule), so do not pay for that inference at all.
                 val fullScore = if (veryHot >= 2) -1f
                     else classifySquashed(scaledFrame) ?: 0f
-                val agreed = hot >= 2 || fullScore >= BLOCK_THRESHOLD
-                val standardAllowed = agreed &&
-                    !(fullScore >= 0f && fullScore < 0.35f && veryHot < 2)
+                val standardAllowed =
+                    (effective >= BLOCK_THRESHOLD &&
+                        (second >= 0.30f || fullScore >= 0.30f ||
+                            effective >= 0.85f)) ||
+                    (effective + second) / 2f >= 0.45f
                 if (!standardAllowed &&
                     isCloseUpExplicit(scaledFrame, centerClasses)) {
-                    // 6.8 close-up rule (below): measured missed
-                    // frames had center porn 0.41-0.78, neutral
-                    // 0.22-0.59, sexy ~0, single hot tile, full
-                    // frame 0.03-0.35 -- agreement/full veto
-                    // killed them. Normal reels center <=0.31.
-                    // Not instant: persistence confirm (~450ms)
-                    // still applies, so a passing frame in a
-                    // scroll does not block.
                     effective = maxOf(effective, 0.60f)
                 } else if (!standardAllowed) {
                     effective = BLOCK_THRESHOLD - 0.01f
-                } else if (maxHentai < 0.6f * effective &&
+                } else if (effective < 0.85f &&
+                    maxHentai < 0.6f * effective &&
                     hasCloseUpFace(scaledFrame, hotStarts)) {
                     effective = BLOCK_THRESHOLD - 0.01f
                 } else {
-                    // Instant block: two very hot tiles, or tile
-                    // and whole frame agreeing at high score.
-                    // Otherwise the service confirms by a second
-                    // scan / persistence (see service).
                     lastScanInstantConfirmed = veryHot >= 2 ||
                         (effective >= HIGH_THRESHOLD &&
                             fullScore >= BLOCK_THRESHOLD)
@@ -444,7 +440,10 @@ class NsfwClassifier(context: Context) {
                     for (i in 0 until 896) {
                         val logit = classificators[0][i][0]
                         if (logit < 0f) continue // prob < 0.5
-                        if (regressors[0][i][2] >= 0.40f * 128f) return true
+                        // 6.9: only a face filling most of the
+                        // tile vetoes (sleeping face 0.85);
+                        // 0.40 vetoed real images with faces.
+                        if (regressors[0][i][2] >= 0.60f * 128f) return true
                     }
                 } finally {
                     if (small !== tile) small?.recycle()
