@@ -348,6 +348,11 @@ class BlockAccessibilityService : AccessibilityService() {
             try {
                 if (isMostlyBlack(bitmap)) return
                 val score = model.classifyScreen(bitmap) ?: return
+                // 5.9: an unchanged frame returns the cached score;
+                // it must never count as the second consecutive
+                // positive (same frame counted twice blocked
+                // normal still images).
+                if (!model.lastScanWasNewFrame) return
                 val now = System.currentTimeMillis()
                 if (score < NsfwClassifier.BLOCK_THRESHOLD) {
                     imagePositiveStreak = 0
@@ -359,12 +364,11 @@ class BlockAccessibilityService : AccessibilityService() {
                     imagePositivePackage = fg
                     imagePositiveStreak = 1
                 }
-                // 5.0: a high-confidence score (>= 0.80) blocks on
-                // this first scan; a medium score (0.55..0.80)
-                // still needs the second consecutive positive, so
-                // one odd feed frame cannot block. Normal face /
-                // clothed photos score ~0.001, far from either.
-                val confirmed = score >= NsfwClassifier.HIGH_THRESHOLD ||
+                // 5.9: instant block only when tile + whole-frame
+                // agree (classifier sets lastScanInstantConfirmed);
+                // a high tile score alone (close-up skin) waits
+                // for a second DISTINCT frame, like a medium one.
+                val confirmed = model.lastScanInstantConfirmed ||
                     imagePositiveStreak >= 2
                 if (confirmed &&
                     now - lastImageBlockAt > 10_000L &&
@@ -380,11 +384,13 @@ class BlockAccessibilityService : AccessibilityService() {
                             } catch (_: Throwable) { fg }
                             NotificationHelper.showBlockedNotification(
                                 this, label, fg,
-                                reason = "Suspicious image detected")
+                                reason = "Suspicious image detected (" +
+                                    String.format("%.2f", score) + ")")
                         } catch (_: Throwable) { }
                         val intent = Intent(this, BlockOverlayActivity::class.java)
                         intent.putExtra(BlockOverlayActivity.EXTRA_BLOCK_REASON,
-                            "Suspicious image detected")
+                            "Suspicious image detected (" +
+                                String.format("%.2f", score) + ")")
                         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         startActivity(intent)
                     }

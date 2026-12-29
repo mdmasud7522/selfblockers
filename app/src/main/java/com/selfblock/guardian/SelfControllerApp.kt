@@ -37,6 +37,7 @@ class SelfControllerApp : Application() {
                     // Prompt-cancel suppression ends once the app is
                     // fully backgrounded; next open prompts again.
                     AppOpenLock.suppressPromptUntilBackground = false
+                    AppOpenLock.promptShowing = false
                 }
             }
 
@@ -75,6 +76,7 @@ class SelfControllerApp : Application() {
             is MainActivity,
             is AppOpenLockPromptActivity,
             is PinUnlockActivity,
+            is ChangePinActivity,
             is BlockOverlayActivity,
             is AppLockPromptActivity -> return
         }

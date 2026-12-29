@@ -30,7 +30,6 @@ class AppOpenLockPromptActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        AppOpenLock.promptShowing = true
         setContentView(R.layout.activity_app_open_lock_prompt)
 
         val prefs = getSharedPreferences(AppOpenLock.PREFS, MODE_PRIVATE)
@@ -83,8 +82,11 @@ class AppOpenLockPromptActivity : FragmentActivity() {
     }
 
     override fun onDestroy() {
-        AppOpenLock.promptShowing = false
         biometricPrompt?.cancelAuthentication()
+        // 5.9: promptShowing was set true by enforcement and
+        // NEVER cleared, so inner-screen lock worked once and
+        // then silently stopped for the rest of the process.
+        AppOpenLock.promptShowing = false
         super.onDestroy()
     }
 
@@ -119,8 +121,9 @@ class AppOpenLockPromptActivity : FragmentActivity() {
     private fun succeed() {
         if (succeeded) return
         succeeded = true
-        AppOpenLock.promptShowing = false
         biometricPrompt?.cancelAuthentication()
+        AppOpenLock.promptShowing = false
+        AppOpenLock.suppressPromptUntilBackground = false
         AppOpenLock.markVerified()
         LockSessionService.start(this)
         setResult(Activity.RESULT_OK)
@@ -129,13 +132,12 @@ class AppOpenLockPromptActivity : FragmentActivity() {
 
     override fun onBackPressed() {
         if (isFinishing) return
-        // Back must not reveal the inner screen underneath, and the
-        // brief resume of that screen as this prompt finishes must
-        // not relaunch the prompt (loop). Suppression clears when
-        // the app fully backgrounds; reopening prompts again.
+        biometricPrompt?.cancelAuthentication()
+        // Inner activity resumes briefly as this finishes; do
+        // not relaunch the prompt in a loop. Cleared when the
+        // app fully backgrounds, so reopening prompts again.
         AppOpenLock.suppressPromptUntilBackground = true
         AppOpenLock.promptShowing = false
-        biometricPrompt?.cancelAuthentication()
         setResult(Activity.RESULT_CANCELED)
         val homeIntent = Intent(Intent.ACTION_MAIN)
         homeIntent.addCategory(Intent.CATEGORY_HOME)

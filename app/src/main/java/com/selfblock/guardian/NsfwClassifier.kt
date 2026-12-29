@@ -72,6 +72,20 @@ class NsfwClassifier(context: Context) {
     private var lastScore: Float? = null
     private var lastTileHentai = 0f
 
+    /** 5.9: false when classifyScreen returned the cached score
+     *  for an unchanged frame. The service must not count the
+     *  same frame twice toward the 2-consecutive rule. */
+    @Volatile var lastScanWasNewFrame: Boolean = false
+        private set
+
+    /** 5.9: true when tile score AND whole-frame score agree at
+     *  block level in this one scan, so it may block instantly.
+     *  A high tile score alone now waits for a second, distinct
+     *  frame (close-up skin tiles score 0.69-0.77 on normal
+     *  faces). */
+    @Volatile var lastScanInstantConfirmed: Boolean = false
+        private set
+
     init {
         try {
             // Read through a plain stream into a direct buffer.
@@ -129,8 +143,12 @@ class NsfwClassifier(context: Context) {
             val cached = lastScore
             if (cached != null && w == lastWidth && h == lastHeight &&
                 currentPixels.contentEquals(lastPixels)) {
+                lastScanWasNewFrame = false
+                lastScanInstantConfirmed = false
                 return cached
             }
+            lastScanWasNewFrame = true
+            lastScanInstantConfirmed = false
 
             var best: Float? = null
             var failed = false
@@ -187,11 +205,29 @@ class NsfwClassifier(context: Context) {
                 val center = tileScores.firstOrNull() ?: 0f
                 val agreed = hot >= 2 ||
                     (effective >= 0.85f && center >= 0.40f)
+                // 5.9 whole-frame context vote: classify the full
+                // frame squashed to 224x224. A tile cropped from a
+                // normal screen (beanie man's face/neck tile 0.43-
+                // 0.71) sits in a frame the model calls strongly
+                // neutral (full 0.14 on the user's video); a real
+                // explicit image filling the screen scores high
+                // whole-frame too. Validated on the user's 75
+                // video frames: 0 block candidates.
+                val fullScore = classifySquashed(scaledFrame) ?: 0f
                 if (!agreed) {
+                    effective = BLOCK_THRESHOLD - 0.01f
+                } else if (fullScore < 0.20f && effective < 0.95f) {
                     effective = BLOCK_THRESHOLD - 0.01f
                 } else if (maxHentai < 0.6f * effective &&
                     hasCloseUpFace(scaledFrame)) {
                     effective = BLOCK_THRESHOLD - 0.01f
+                } else {
+                    // Instant block only when tile and whole frame
+                    // agree; otherwise the service waits for a
+                    // second distinct frame.
+                    lastScanInstantConfirmed =
+                        effective >= HIGH_THRESHOLD &&
+                        fullScore >= BLOCK_THRESHOLD
                 }
             }
 
@@ -263,9 +299,26 @@ class NsfwClassifier(context: Context) {
         }
     }
 
+    /** Whole frame squashed to model size, for the context vote. */
+    private fun classifySquashed(frame: Bitmap): Float? {
+        var scaled: Bitmap? = null
+        return try {
+            val s = Bitmap.createScaledBitmap(frame, INPUT_SIZE, INPUT_SIZE, true)
+            scaled = s
+            runModel(s)
+        } catch (e: Throwable) {
+            Log.w(TAG, "full-frame classify failed: ${e.message}")
+            null
+        } finally {
+            if (scaled !== frame) scaled?.recycle()
+        }
+    }
+
     /**
      * True when a large face dominates a tile (BlazeFace box at
-     * least 55% of the tile width, confidence >= 0.6). Only run
+     * least 40% of the tile width, confidence >= 0.5 (5.9:
+     * widened from 55%/0.6, every anchor checked, not only the
+     * best one -- a turned or smaller face escaped before)). Only run
      * on block candidates, so normal scans pay nothing. Proven
      * on the user's video frames with this exact model: the
      * sleeping-face frame gives p=0.79, box 77% of tile; every
@@ -321,15 +374,11 @@ class NsfwClassifier(context: Context) {
                             regressors else classificators
                     }
                     model.runForMultipleInputsOutputs(arrayOf<Any>(input), outputs)
-                    var bestIdx = -1
-                    var bestLogit = Float.NEGATIVE_INFINITY
                     for (i in 0 until 896) {
                         val logit = classificators[0][i][0]
-                        if (logit > bestLogit) { bestLogit = logit; bestIdx = i }
+                        if (logit < 0f) continue // prob < 0.5
+                        if (regressors[0][i][2] >= 0.40f * 128f) return true
                     }
-                    val prob = 1f / (1f + kotlin.math.exp(-bestLogit))
-                    val boxWidth = regressors[0][bestIdx][2]
-                    if (prob >= 0.6f && boxWidth >= 0.55f * 128f) return true
                 } finally {
                     if (small !== tile) small?.recycle()
                     if (tile !== frame) tile?.recycle()

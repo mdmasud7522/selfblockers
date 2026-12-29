@@ -24,7 +24,7 @@ class CustomBlockActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (AppOpenLock.isConfigured(this)) {
+        if (AppOpenLock.isConfigured(this) && !AppOpenLock.isVerifiedNow()) {
             startActivityForResult(Intent(this, AppOpenLockPromptActivity::class.java), REQ_LOCK)
         } else {
             setupContent()
