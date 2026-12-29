@@ -24,7 +24,16 @@ class CustomBlockActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (AppOpenLock.isConfigured(this) && !AppOpenLock.isVerifiedNow()) {
+        // 6.0: Custom Block ALWAYS asks the App Open Lock on
+        // entry (user video: after 5.9 the lock here was gone --
+        // the verified-session shortcut let anyone already inside
+        // the app open/remove custom entries with no prompt).
+        // Content is never set before the prompt succeeds; Back /
+        // cancel finishes without revealing the list. Returning
+        // from Custom Block does not clear the app session.
+        if (AppOpenLock.isConfigured(this) &&
+            !(savedInstanceState != null && AppOpenLock.isVerifiedNow())) {
+            AppOpenLock.promptShowing = true
             startActivityForResult(Intent(this, AppOpenLockPromptActivity::class.java), REQ_LOCK)
         } else {
             setupContent()

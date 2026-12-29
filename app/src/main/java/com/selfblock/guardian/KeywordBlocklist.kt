@@ -443,7 +443,11 @@ object KeywordBlocklist {
     // (হারাম, দূর করা, বর্জন, ছেড়ে দাও, quit, avoid...).
     private val ANTI_BN: List<String> = listOf(
         "হারাম", "দূর", "বর্জন", "ত্যাগ", "ছেড়ে", "ছাড়",
-        "নিষেধ", "নিষিদ্ধ", "বাঁচ", "বিরত", "পরিহার", "গুনাহ"
+        "নিষেধ", "নিষিদ্ধ", "বাঁচ", "বিরত", "পরিহার", "গুনাহ",
+        // 6.0: user's Saved Messages sentences ("পর্ন দেখা ভালো
+        // না") blocked -- negation wording was missing here.
+        "ভালো না", "ভালো নয়", "উচিত না", "উচিত নয়",
+        "বাঁচার উপায়", "ছাড়ার উপায়", "মুক্তির উপায়", "দূরে থাক"
     ).map { normalize(it) }
     private val ANTI_EN: Regex = Regex(
         "(?<![\\p{L}\\p{N}])(?:quit|avoid|stop|prevent|haram|" +
@@ -473,7 +477,9 @@ object KeywordBlocklist {
         if (!text.contains("পর্ন") && !text.contains("porn")) return text
         return text.split(Regex("(?<=[।.!?\\n])")).joinToString("") { part ->
             if (hasAntiContext(part) && !hasAdultContext(part)) {
-                part.replace("পর্নো", " ").replace("পর্ন", " ")
+                // Spelling variant পর্নগ্রাফি (no ো) included (6.0).
+                part.replace("পর্নোগ্রাফি", " ").replace("পর্নগ্রাফি", " ")
+                    .replace("পর্নো", " ").replace("পর্ন", " ")
                     .replace(Regex("porn\\w*"), " ")
             } else part
         }
@@ -573,7 +579,15 @@ object KeywordBlocklist {
         "porn addiction থেকে মুক্তি", "pornography আমাদের brain এর ক্ষতি করে", "adult content থেকে বাচ্চাদের দূরে রাখুন",
         "phone এ porn site block করব কীভাবে", "পর্ন addiction quit করার উপায়", "অশ্লীল video share করবেন না",
         "sex education কেন দরকার", "porn ছাড়ার পর আমার experience"
-    ).map { normalize(it) }.distinct()
+    ).flatMap { phrase ->
+        // 6.0 spelling variants people actually write: পর্নগ্রাফি
+        // (no ো, user's Saved Messages) and ভালো না for ভালো নয়.
+        listOf(
+            phrase,
+            phrase.replace("পর্নোগ্রাফি", "পর্নগ্রাফি"),
+            phrase.replace("ভালো নয়", "ভালো না")
+        )
+    }.map { normalize(it) }.distinct()
 
     private val SAFE_CONTEXT: List<String> = listOf(
         "ভালো নয়", "ভালো না", "উচিত না",
@@ -616,7 +630,8 @@ object KeywordBlocklist {
     // Subjects a safe-context sentence can clear. Other explicit
     // words in the same sentence (fuck, গুদ...) still block.
     private val POSITIVE_SUBJECTS: List<String> = listOf(
-        "pornography", "porn", "পর্নোগ্রাফি", "পর্নো", "পর্ন",
+        "pornography", "porn", "পর্নোগ্রাফির", "পর্নোগ্রাফি",
+        "পর্নগ্রাফির", "পর্নগ্রাফি", "পর্নো", "পর্ন",
         "নীল ছবি", "ব্লু ফিল্ম", "blue film", "অশ্লীল ভিডিও",
         "অশ্লীল কনটেন্ট", "অশ্লীলতা", "যৌনতা", "নগ্ন ছবি",
         "এডাল্ট ভিডিও", "adult content", "obscene videos",
@@ -632,8 +647,12 @@ object KeywordBlocklist {
         for ((first, regex) in POSITIVE_REGEX) {
             if (t.contains(first)) t = regex.replace(t, " ")
         }
-        // Safe context, sentence by sentence.
-        return t.split(Regex("(?<=[।.!?\\n])")).joinToString("") { part ->
+        // Safe context, clause by clause (6.0): displayed chat /
+        // article text counts too, not only typed/search. A
+        // seeking word in a NEIGHBOURING clause/bubble must not
+        // cancel this clause's positive meaning; seeking words
+        // in the SAME clause still block (rule: video/download).
+        return t.split(Regex("(?<=[।.!?\\n,;])")).joinToString("") { part ->
             val safe = SAFE_REGEX.any { (first, regex) ->
                 part.contains(first) && regex.containsMatchIn(part)
             }

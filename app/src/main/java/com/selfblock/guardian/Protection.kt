@@ -23,6 +23,15 @@ import android.content.Context
 object Protection {
     const val KEY_ARMED = "protection_armed"
 
+    /**
+     * One-time gate for the Change PIN page (6.0): set only after
+     * the current PIN or fingerprint verifies in the 'I know the
+     * PIN' flow, consumed by ChangePinActivity on open. In-memory
+     * only, so the page can never be entered directly/unverified.
+     */
+    @Volatile
+    var changePinVerifiedOnce: Boolean = false
+
     fun hasPin(context: Context): Boolean =
         context.getSharedPreferences("guardian_prefs", Context.MODE_PRIVATE)
             .getString("pin_hash", null) != null

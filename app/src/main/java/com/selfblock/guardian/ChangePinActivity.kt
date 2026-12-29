@@ -17,6 +17,17 @@ class ChangePinActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 6.0: reachable only through the verify gate in the
+        // 'I know the PIN' flow (current PIN or fingerprint).
+        // The one-time flag is consumed here; direct entry or a
+        // stale reopen without a fresh verify closes at once.
+        if (savedInstanceState == null) {
+            if (!Protection.changePinVerifiedOnce) {
+                finish()
+                return
+            }
+            Protection.changePinVerifiedOnce = false
+        }
         setContentView(R.layout.activity_change_pin)
 
         val oldInput = findViewById<EditText>(R.id.oldPinInput)
