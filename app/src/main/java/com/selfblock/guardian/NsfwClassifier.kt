@@ -52,6 +52,13 @@ class NsfwClassifier(context: Context) {
     private var faceLoadTried = false
     private val appContext = context.applicationContext
 
+    // 6.2: Marqo second opinion, run only on block candidates.
+    private val marqo = MarqoClassifier(context)
+
+    /** Marqo load/run error, if any; scanning falls back to
+     *  GantMan alone and the service toasts this once. */
+    val marqoError: String? get() = marqo.loadError
+
     /** Why the model failed to load, for a user-visible toast. */
     var loadError: String? = null
         private set
@@ -188,23 +195,18 @@ class NsfwClassifier(context: Context) {
                 }
             }
 
-            // 5.6 agreement rule: one hot tile is not enough
-            // (beanie frame: top tile 0.71, center 0.33, bottom
-            // 0.02 -- passes). Block-level needs 2 tiles at/above
-            // BLOCK, or one very hot tile (>=0.85) with the
-            // center tile also elevated (>=0.40). A real explicit
-            // image filling much of the screen lights up the
-            // overlapping tiles together. Then the close-up face
-            // guard: a large detected face (sleeping-face frame
-            // scored 0.999 in every tile) caps the score below
-            // BLOCK, unless hentai dominates (drawn explicit
-            // content has no real face to protect).
+            // Agreement rule (5.6, fixed 6.2): one hot tile is
+            // not enough (beanie frame: top tile 0.71, center
+            // 0.33, bottom 0.02 -- passes). A real explicit image
+            // filling much of the screen lights up the overlapping
+            // tiles and the whole frame together. Then the
+            // close-up face guard: a large detected face
+            // (sleeping-face frame scored 0.999 in every tile)
+            // caps the score below BLOCK, unless hentai dominates
+            // (drawn explicit content has no real face to
+            // protect). Finally the Marqo ensemble veto (6.2).
             var effective = best
             if (effective != null && effective >= BLOCK_THRESHOLD) {
-                val hot = tileScores.count { it >= BLOCK_THRESHOLD }
-                val center = tileScores.firstOrNull() ?: 0f
-                val agreed = hot >= 2 ||
-                    (effective >= 0.85f && center >= 0.40f)
                 // 5.9 whole-frame context vote: classify the full
                 // frame squashed to 224x224. A tile cropped from a
                 // normal screen (beanie man's face/neck tile 0.43-
@@ -214,12 +216,32 @@ class NsfwClassifier(context: Context) {
                 // whole-frame too. Validated on the user's 75
                 // video frames: 0 block candidates.
                 val fullScore = classifySquashed(scaledFrame) ?: 0f
+                // 6.2 agreement fix: the old rule "one tile >=0.85
+                // with center >=0.40" let the center tile agree
+                // with ITSELF when it was the hot one (AI-couple
+                // reel: center porn 0.889, full 0.30-0.43 on the
+                // other frames, all blocked). Now agreement needs
+                // 2 DISTINCT hot tiles, or tile + whole frame both
+                // at block level. Full-frame veto raised 0.20 ->
+                // 0.35: a hot tile inside a frame the model calls
+                // mostly neutral is a crop artifact, not a block.
+                val hot = tileScores.count { it >= BLOCK_THRESHOLD }
+                val agreed = hot >= 2 ||
+                    (effective >= BLOCK_THRESHOLD &&
+                        fullScore >= BLOCK_THRESHOLD)
                 if (!agreed) {
                     effective = BLOCK_THRESHOLD - 0.01f
-                } else if (fullScore < 0.20f && effective < 0.95f) {
+                } else if (fullScore < 0.35f) {
                     effective = BLOCK_THRESHOLD - 0.01f
                 } else if (maxHentai < 0.6f * effective &&
                     hasCloseUpFace(scaledFrame)) {
+                    effective = BLOCK_THRESHOLD - 0.01f
+                } else if (!marqoAgrees(scaledFrame)) {
+                    // 6.2 Marqo ensemble veto: GantMan alone fires
+                    // on AI-art skin / close-up faces (18/24 frames
+                    // hot on the user's AI-couple reel); Marqo
+                    // scored 0/48 of those frames >= 0.8. Both hot
+                    // blocks, Marqo cool vetoes.
                     effective = BLOCK_THRESHOLD - 0.01f
                 } else {
                     // Instant block only when tile and whole frame
@@ -297,6 +319,18 @@ class NsfwClassifier(context: Context) {
             if (scaled !== software) scaled?.recycle()
             if (software !== bitmap) software?.recycle()
         }
+    }
+
+    /**
+     * 6.2: Marqo second opinion on a GantMan block candidate.
+     * True when Marqo also scores NSFW >= 0.8, or when Marqo is
+     * unavailable (load/run failure falls back to GantMan alone;
+     * scanning must never silently stop). False vetoes the block.
+     */
+    private fun marqoAgrees(frame: Bitmap): Boolean {
+        val score = marqo.classify(frame) ?: return true
+        Log.i(TAG, "Marqo second opinion: $score")
+        return score >= MarqoClassifier.AGREE_THRESHOLD
     }
 
     /** Whole frame squashed to model size, for the context vote. */
