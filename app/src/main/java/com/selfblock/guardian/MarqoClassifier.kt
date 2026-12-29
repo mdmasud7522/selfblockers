@@ -42,6 +42,7 @@ class MarqoClassifier(context: Context) {
     private var env: OrtEnvironment? = null
     private var session: OrtSession? = null
     private var loadTried = false
+    private var lastLoadFailAt = 0L
 
     /** Why Marqo failed to load, for a user-visible toast. */
     var loadError: String? = null
@@ -54,7 +55,11 @@ class MarqoClassifier(context: Context) {
 
     @Synchronized
     private fun ensureLoaded(): OrtSession? {
-        if (loadTried) return session
+        // 6.4: a failed preload must not disable Marqo forever;
+        // retry at most every 30s.
+        if (loadTried && (session != null ||
+            System.currentTimeMillis() - lastLoadFailAt < 30_000L))
+            return session
         loadTried = true
         return try {
             val bytes = appContext.assets.open(MODEL_FILE)
@@ -65,11 +70,19 @@ class MarqoClassifier(context: Context) {
             options.setOptimizationLevel(
                 OrtSession.SessionOptions.OptLevel.ALL_OPT)
             env = e
-            session = e.createSession(bytes, options)
+            session = try {
+                e.createSession(bytes, options)
+            } catch (t: Throwable) {
+                // ALL_OPT can reject quantized ops on some
+                // runtimes; plain session options still run.
+                Log.w(TAG, "Marqo ALL_OPT failed, retrying plain: ${t.message}")
+                e.createSession(bytes, OrtSession.SessionOptions())
+            }
             Log.i(TAG, "Marqo model loaded (${bytes.size} bytes).")
             session
         } catch (t: Throwable) {
             loadError = "${t.javaClass.simpleName}: ${t.message}"
+            lastLoadFailAt = System.currentTimeMillis()
             Log.w(TAG, "Marqo load failed: $loadError")
             session = null
             null

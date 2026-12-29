@@ -22,11 +22,12 @@ val modelB64Parts = (file("model").listFiles { f ->
     f.name.startsWith("nsfw5_model.tflite.b64.part")
 }?.sortedBy { it.name } ?: emptyList())
 val modelFile = file("src/main/assets/nsfw5_model.tflite")
+check(modelB64Parts.size == 8) { "nsfw5 model parts missing: ${modelB64Parts.size}/8" }
 if (modelB64Parts.size == 8) {
     val joined = modelB64Parts.joinToString("") { it.readText() }
     val bytes = Base64.getMimeDecoder().decode(joined)
     if (!modelFile.exists() || modelFile.length() != bytes.size.toLong()) {
-        modelFile.writeBytes(bytes)
+        modelFile.parentFile.mkdirs(); modelFile.writeBytes(bytes)
     }
 }
 
@@ -37,7 +38,7 @@ val faceFile = file("src/main/assets/blazeface.tflite")
 if (faceB64.exists()) {
     val bytes = Base64.getMimeDecoder().decode(faceB64.readText())
     if (!faceFile.exists() || faceFile.length() != bytes.size.toLong()) {
-        faceFile.writeBytes(bytes)
+        faceFile.parentFile.mkdirs(); faceFile.writeBytes(bytes)
     }
 }
 
@@ -48,11 +49,12 @@ val marqoB64Parts = (file("model").listFiles { f ->
     f.name.startsWith("marqo_nsfw.onnx.b64.part")
 }?.sortedBy { it.name } ?: emptyList())
 val marqoFile = file("src/main/assets/marqo_nsfw.onnx")
+check(marqoB64Parts.size == 6) { "marqo model parts missing: ${marqoB64Parts.size}/6" }
 if (marqoB64Parts.size == 6) {
     val joined = marqoB64Parts.joinToString("") { it.readText() }
     val bytes = Base64.getMimeDecoder().decode(joined)
     if (!marqoFile.exists() || marqoFile.length() != bytes.size.toLong()) {
-        marqoFile.writeBytes(bytes)
+        marqoFile.parentFile.mkdirs(); marqoFile.writeBytes(bytes)
     }
 }
 
@@ -138,8 +140,8 @@ android {
         applicationId = "com.selfblock.guardian"
         minSdk = 26
         targetSdk = 34
-        versionCode = 54
-        versionName = "6.3"
+        versionCode = 55
+        versionName = "6.4"
         // 6.2: ONNX Runtime ships 4 ABIs (~64 MB native); keep the
         // two ARM ABIs phones use so the APK does not balloon.
         ndk {

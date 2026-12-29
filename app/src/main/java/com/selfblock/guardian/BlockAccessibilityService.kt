@@ -258,7 +258,7 @@ class BlockAccessibilityService : AccessibilityService() {
                         ImageScanning.setRunning(this, false)
                         try {
                             Toast.makeText(this,
-                                "Image scanning model could not load ($reason).",
+                                "First image model (GantMan, nsfw5_model.tflite) could not load ($reason).",
                                 Toast.LENGTH_LONG).show()
                         } catch (_: Throwable) { }
                         NotificationHelper.checkPermissionWarnings(this)
@@ -359,7 +359,7 @@ class BlockAccessibilityService : AccessibilityService() {
                     handler.post {
                         try {
                             Toast.makeText(this,
-                                "Second image model could not load " +
+                                "Second image model (Marqo, marqo_nsfw.onnx) could not load " +
                                     "($marqoError). Scanning continues " +
                                     "with the first model.",
                                 Toast.LENGTH_LONG).show()
