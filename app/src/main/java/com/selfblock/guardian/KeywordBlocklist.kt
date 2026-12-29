@@ -38,23 +38,23 @@ object KeywordBlocklist {
         // English core (case/masking handled by normalization below)
         "porn", "pornography", "pornhub", "porn video", "porn movie",
         "porn site", "porn star", "pornstar", "xxx", "xxx video",
-        "xxx movie", "xxx photo", "xxx clip", "nsfw", "hentai",
-        "fapello", "nude", "nudes", "nude pic", "nude photo",
+        "xxx movie", "xxx photo", "xxx clip", "hentai",
+        "fapello", "nudes", "nude pic", "nude photo",
         "nude video", "naked", "naked video", "naked photo",
         "sex", "sex video", "sex tape", "sex clip", "sex cam",
         "sex chat", "sex story", "sex stories", "sex scene",
-        "adult video", "adult site", "adult content", "adult film",
+        "adult video", "adult site", "adult film",
         "adult movie", "18+ video", "18+ movie", "blue film",
         "cam girl", "camgirl", "webcam sex", "live sex", "live porn",
         "escort", "escort service", "call girl", "callgirl",
         "prostitute", "stripper", "strip video", "strip cam",
-        "fetish", "fetish video", "blowjob", "handjob", "anal",
+        "fetish", "fetish video", "blowjob", "handjob",
         "anal sex", "oral sex", "milf", "milf video", "pov porn",
         "erotic", "erotic video", "erotic story", "incest",
         "incest story", "hot video leak", "leaked video",
         "mms leaked", "desi mms", "desi porn", "dirty chat",
-        "sexting", "cumshot", "creampie", "gangbang", "threesome",
-        "cum", "cock", "ass", "tit", "dick", "penis", "orgasm",
+        "sexting", "cumshot", "creampie", "gangbang",
+        "cum", "cock", "ass", "tit", "dick", "orgasm",
         "fuck", "fucking", "fucker", "motherfucker", "fucked",
         "bitch", "whore", "slut", "dildo", "masturbate",
         "masturbation", "deepthroat", "pussies", "bastard",
@@ -77,7 +77,7 @@ object KeywordBlocklist {
         // Bengali script. NOTE: bare "চটি" is NOT listed (sandals);
         // only adult-context compounds. Bare medical/news words
         // (লিঙ্গ, যোনি, স্তন, ধর্ষণ) are only in explicit phrases.
-        "নগ্ন", "উলঙ্গ", "ন্যাংটা", "লেংটা",
+        "উলঙ্গ", "ন্যাংটা", "লেংটা",
         "পর্ন", "পর্নো", "পর্ণ", "পর্ণো", "সেক্স",
         "যৌন ভিডিও", "যৌন মিলন", "যৌন গল্প",
         "চটি গল্প", "চটি ভিডিও", "চটি ছবি", "বাংলা চটি",
@@ -153,8 +153,8 @@ object KeywordBlocklist {
     // Middlesex, sexton, titanic, title, constitution, Scunthorpe,
     // canal, magic, Essex, XXXL, চটি জুতা.
     // Regression block-list (must block): sex, xXx, POrN, po*rn,
-    // p**n, s*x, p.o.r.n, p0rn, s3x, anal, cum, cock, ass, tit,
-    // dick, penis, orgasm, coitus, porn, xxx, nude, hentai, পর্নো,
+    // p**n, s*x, p.o.r.n, p0rn, s3x, cum, cock, ass, tit,
+    // dick, orgasm, coitus, porn, xxx, hentai, পর্নো,
     // পর্ণ, sex video, bangla sex, চটি গল্প, sex video.mp4.
     // Regression metadata (must NOT block): 540p | 455.23MB,
     // 540p | 457MB, 720p | 9.23MB, 360p | 239.83MB,
@@ -341,8 +341,7 @@ object KeywordBlocklist {
             }
     }
 
-    // All other single keywords: whole word only. "anal" blocks,
-    // "analysis"/"canal" do not; "sex" blocks, "sextant"/
+    // All other single keywords: whole word only. "sex" blocks, "sextant"/
     // "Sussex" do not; "magi" blocks, "magic" does not. Longer
     // terms also match their plural (escorts, fetishes).
     private val WORD_TERMS: List<String> by lazy {
@@ -363,7 +362,7 @@ object KeywordBlocklist {
     // A separator is REQUIRED between letters and word boundaries are
     // required at both ends, so ordinary sentences cannot match.
     private val SPACED: List<Pair<String, Regex>> by lazy {
-        listOf("porn", "sex", "nude", "xxx", "hentai", "naked", "nsfw")
+        listOf("porn", "sex", "xxx", "hentai", "naked")
             .map { w ->
                 w to Regex(
                     "(?<![\\p{L}\\p{N}])" +
@@ -409,14 +408,12 @@ object KeywordBlocklist {
     // Regression block: typed অশ্লীল, অশ্লীল ভিডিও দেখুন,
     // পর্ন ভিডিও ডাউনলোড, fuck, গুদ. Allow: গুদাম.
     private val MORAL_TERMS: List<String> = listOf(
-        "অশ্লীল", "অশ্লীলতা", "অশ্লীলতার", "অশ্লীলতায়",
-        "ব্যভিচার", "ব্যভিচারের", "জিনা", "জিনার",
-        "পাপাচার", "পাপাচারের", "লজ্জাস্থান", "লজ্জাস্থানের",
-        "যৌন", "যৌনতা", "যৌনতার",
-        "oshlil", "oshil", "jouno", "jounota", "zina",
-        "beybichar", "papachar",
+        "অশ্লীলতা", "অশ্লীলতার", "অশ্লীলতায়",
+        "যৌনতা", "যৌনতার",
+        "oshlil", "oshil", "jouno", "jounota",
+        "beybichar",
         "obscenity", "vulgarity", "adultery", "fornication",
-        "immoral", "immorality", "lewdness", "indecency"
+        "immorality", "lewdness", "indecency"
     ).map { normalize(it) }.distinct()
     private val MORAL_REGEX: List<Pair<String, Regex>> by lazy {
         MORAL_TERMS.sortedByDescending { it.length }.map { term ->
@@ -482,6 +479,174 @@ object KeywordBlocklist {
         }
     }
 
+
+    // Positive context (v5.3, user list): exact positive phrases
+    // never block, even typed in search ("পর্ন দেখা ভালো নয়",
+    // "how to quit porn", "porn charar upay",
+    // "অশ্লীল ভিডিও দেখা হারাম"). Only the phrase itself is
+    // stripped; any other explicit word beside it still blocks,
+    // and forbidden domains are checked before this and always
+    // block. Safe context words (হারাম, ছাড়ার উপায়, recovery...)
+    // beside a positive subject in the same sentence also pass,
+    // UNLESS the sentence carries seeking context (video /
+    // ভিডিও / download / ছবি...), which blocks again unless an
+    // exact positive phrase covers it.
+
+    private val POSITIVE_PHRASES: List<String> = listOf(
+        "পর্ন দেখা ভালো নয়", "পর্ন দেখা উচিত না", "পর্ন দেখা হারাম",
+        "পর্ন দেখা গুনাহ", "পর্ন দেখা বন্ধ করুন", "পর্ন দেখব না",
+        "পর্ন আমাদের জীবনে ক্ষতি করে", "পর্ন থেকে দূরে থাকুন", "পর্ন থেকে বাঁচার উপায়",
+        "পর্নের ক্ষতিকর দিক", "পর্নের কুফল", "পর্নের আসক্তি থেকে মুক্তির উপায়",
+        "পর্নো দেখা ভালো নয়", "পর্নো দেখা উচিত না", "পর্নো দেখা হারাম",
+        "পর্নো দেখা গুনাহ", "পর্নো দেখা বন্ধ করুন", "পর্নো দেখব না",
+        "পর্নো আমাদের জীবনে ক্ষতি করে", "পর্নো থেকে দূরে থাকুন", "পর্নো থেকে বাঁচার উপায়",
+        "পর্নোর ক্ষতিকর দিক", "পর্নোর কুফল", "পর্নোর আসক্তি থেকে মুক্তির উপায়",
+        "পর্নোগ্রাফি দেখা ভালো নয়", "পর্নোগ্রাফি দেখা উচিত না", "পর্নোগ্রাফি দেখা হারাম",
+        "পর্নোগ্রাফি দেখা গুনাহ", "পর্নোগ্রাফি দেখা বন্ধ করুন", "পর্নোগ্রাফি দেখব না",
+        "পর্নোগ্রাফি আমাদের জীবনে ক্ষতি করে", "পর্নোগ্রাফি থেকে দূরে থাকুন", "পর্নোগ্রাফি থেকে বাঁচার উপায়",
+        "পর্নোগ্রাফির ক্ষতিকর দিক", "পর্নোগ্রাফির কুফল", "পর্নোগ্রাফির আসক্তি থেকে মুক্তির উপায়",
+        "নীল ছবি দেখা ভালো নয়", "নীল ছবি দেখা উচিত না", "নীল ছবি দেখা হারাম",
+        "নীল ছবি দেখা গুনাহ", "নীল ছবি দেখা বন্ধ করুন", "নীল ছবি দেখব না",
+        "নীল ছবি আমাদের জীবনে ক্ষতি করে", "নীল ছবি থেকে দূরে থাকুন", "নীল ছবি থেকে বাঁচার উপায়",
+        "নীল ছবির ক্ষতিকর দিক", "নীল ছবির কুফল", "নীল ছবির আসক্তি থেকে মুক্তির উপায়",
+        "ব্লু ফিল্ম দেখা ভালো নয়", "ব্লু ফিল্ম দেখা উচিত না", "ব্লু ফিল্ম দেখা হারাম",
+        "ব্লু ফিল্ম দেখা গুনাহ", "ব্লু ফিল্ম দেখা বন্ধ করুন", "ব্লু ফিল্ম দেখব না",
+        "ব্লু ফিল্ম আমাদের জীবনে ক্ষতি করে", "ব্লু ফিল্ম থেকে দূরে থাকুন", "ব্লু ফিল্ম থেকে বাঁচার উপায়",
+        "ব্লু ফিল্মের ক্ষতিকর দিক", "ব্লু ফিল্মের কুফল", "ব্লু ফিল্মের আসক্তি থেকে মুক্তির উপায়",
+        "অশ্লীল ভিডিও দেখা ভালো নয়", "অশ্লীল ভিডিও দেখা উচিত না", "অশ্লীল ভিডিও দেখা হারাম",
+        "অশ্লীল ভিডিও দেখা গুনাহ", "অশ্লীল ভিডিও দেখা বন্ধ করুন", "অশ্লীল ভিডিও দেখব না",
+        "অশ্লীল ভিডিও আমাদের জীবনে ক্ষতি করে", "অশ্লীল ভিডিও থেকে দূরে থাকুন", "অশ্লীল ভিডিও থেকে বাঁচার উপায়",
+        "অশ্লীল ভিডিওর ক্ষতিকর দিক", "অশ্লীল ভিডিওর কুফল", "অশ্লীল ভিডিওর আসক্তি থেকে মুক্তির উপায়",
+        "নগ্ন ছবি দেখা ভালো নয়", "নগ্ন ছবি দেখা উচিত না", "নগ্ন ছবি দেখা হারাম",
+        "নগ্ন ছবি দেখা গুনাহ", "নগ্ন ছবি দেখা বন্ধ করুন", "নগ্ন ছবি দেখব না",
+        "নগ্ন ছবি আমাদের জীবনে ক্ষতি করে", "নগ্ন ছবি থেকে দূরে থাকুন", "নগ্ন ছবি থেকে বাঁচার উপায়",
+        "নগ্ন ছবির ক্ষতিকর দিক", "নগ্ন ছবির কুফল", "নগ্ন ছবির আসক্তি থেকে মুক্তির উপায়",
+        "এডাল্ট ভিডিও দেখা ভালো নয়", "এডাল্ট ভিডিও দেখা উচিত না", "এডাল্ট ভিডিও দেখা হারাম",
+        "এডাল্ট ভিডিও দেখা গুনাহ", "এডাল্ট ভিডিও দেখা বন্ধ করুন", "এডাল্ট ভিডিও দেখব না",
+        "এডাল্ট ভিডিও আমাদের জীবনে ক্ষতি করে", "এডাল্ট ভিডিও থেকে দূরে থাকুন", "এডাল্ট ভিডিও থেকে বাঁচার উপায়",
+        "এডাল্ট ভিডিওর ক্ষতিকর দিক", "এডাল্ট ভিডিওর কুফল", "এডাল্ট ভিডিওর আসক্তি থেকে মুক্তির উপায়",
+        "অশ্লীলতা ছড়াবো না", "অশ্লীলতা ছড়ানো বন্ধ করুন", "অশ্লীলতা থেকে দূরে থাকুন",
+        "অশ্লীলতা সমাজ ধ্বংস করে", "অশ্লীলতামুক্ত সমাজ চাই", "অশ্লীলতার বিরুদ্ধে সোচ্চার হোন",
+        "অশ্লীলতার কুফল", "যৌনতা ছড়াবো না", "যৌনতা ছড়ানো বন্ধ করুন",
+        "যৌনতা থেকে দূরে থাকুন", "যৌনতা সমাজ ধ্বংস করে", "যৌনতামুক্ত সমাজ চাই",
+        "যৌনতার বিরুদ্ধে সোচ্চার হোন", "যৌনতার কুফল", "অশ্লীল কনটেন্ট ছড়াবো না",
+        "অশ্লীল কনটেন্ট ছড়ানো বন্ধ করুন", "অশ্লীল কনটেন্ট থেকে দূরে থাকুন", "অশ্লীল কনটেন্ট সমাজ ধ্বংস করে",
+        "অশ্লীল কনটেন্ট মুক্ত ইন্টারনেট চাই", "অশ্লীল কনটেন্টের বিরুদ্ধে সোচ্চার হোন", "অশ্লীল কনটেন্টের কুফল",
+        "পর্ন আসক্তি একটি সমস্যা", "পর্ন ছাড়তে চাই", "পর্ন ছাড়ার দোয়া",
+        "পর্ন ছাড়ার পর জীবন কেমন বদলায়", "সন্তানকে পর্ন থেকে কীভাবে রক্ষা করবেন", "মোবাইলে পর্ন সাইট ব্লক করার উপায়",
+        "পর্ন ব্লকার অ্যাপ", "ইসলামে পর্নোগ্রাফির বিধান", "পর্নোগ্রাফি নিয়ন্ত্রণ আইন",
+        "পর্নোগ্রাফি তৈরি ও ছড়ানো দণ্ডনীয় অপরাধ", "অনুমতি ছাড়া কারও নগ্ন ছবি ছড়ানো অপরাধ", "ধর্ষণের ভিডিও ছড়াবেন না",
+        "ভাইরাল এমএমএস শেয়ার করবেন না", "লিক ভিডিও খোঁজা বন্ধ করুন", "যৌন হয়রানির বিরুদ্ধে প্রতিবাদ",
+        "যৌন নির্যাতন থেকে শিশুকে রক্ষা", "যৌন শিক্ষার গুরুত্ব", "হস্তমৈথুনের অভ্যাস ছাড়ার উপায়",
+        "পতিতাবৃত্তি বন্ধে করণীয়", "চটি গল্প পড়া ভালো নয়", "how to quit porn",
+        "how to stop watching porn", "how to block porn", "harmful effects of porn",
+        "dangers of porn", "porn is harmful", "say no to porn",
+        "stay away from porn", "porn addiction recovery", "protect children from porn",
+        "how to quit pornography", "how to stop watching pornography", "how to block pornography",
+        "harmful effects of pornography", "dangers of pornography", "pornography is harmful",
+        "say no to pornography", "stay away from pornography", "pornography addiction recovery",
+        "protect children from pornography", "how to quit adult content", "how to stop watching adult content",
+        "how to block adult content", "harmful effects of adult content", "dangers of adult content",
+        "adult content is harmful", "say no to adult content", "stay away from adult content",
+        "adult content addiction recovery", "protect children from adult content", "how to quit obscene videos",
+        "how to stop watching obscene videos", "how to block obscene videos", "harmful effects of obscene videos",
+        "dangers of obscene videos", "obscene videos is harmful", "say no to obscene videos",
+        "stay away from obscene videos", "obscene videos addiction recovery", "protect children from obscene videos",
+        "porn blocker app", "NoFap recovery tips", "Islamic ruling on pornography",
+        "sex education for teenagers", "sexual harassment awareness", "child sexual abuse prevention",
+        "sharing nude photos without consent is a crime", "anti pornography law", "porn dekha valo na",
+        "porn dekha bhalo noy", "porn dekha uchit na", "porn dekha haram",
+        "porn dekha gunah", "porn dekha bondho korun", "porn theke dure thakun",
+        "porn theke bachar upay", "porn charar upay", "porn er khoti",
+        "porno dekha valo na", "porno dekha bhalo noy", "porno dekha uchit na",
+        "porno dekha haram", "porno dekha gunah", "porno dekha bondho korun",
+        "porno theke dure thakun", "porno theke bachar upay", "porno charar upay",
+        "porno er khoti", "blue film dekha valo na", "blue film dekha bhalo noy",
+        "blue film dekha uchit na", "blue film dekha haram", "blue film dekha gunah",
+        "blue film dekha bondho korun", "blue film theke dure thakun", "blue film theke bachar upay",
+        "blue film charar upay", "blue film er khoti", "oshlil video dekha valo na",
+        "oshlil video dekha bhalo noy", "oshlil video dekha uchit na", "oshlil video dekha haram",
+        "oshlil video dekha gunah", "oshlil video dekha bondho korun", "oshlil video theke dure thakun",
+        "oshlil video theke bachar upay", "oshlil video charar upay", "oshlil video er khoti",
+        "oshlilota chorabo na", "oshlilota theke dure thakun", "porn asokti theke muktir upay",
+        "porn charar dua", "porn দেখা ভালো নয়", "porn থেকে বাঁচার উপায়",
+        "porn addiction থেকে মুক্তি", "pornography আমাদের brain এর ক্ষতি করে", "adult content থেকে বাচ্চাদের দূরে রাখুন",
+        "phone এ porn site block করব কীভাবে", "পর্ন addiction quit করার উপায়", "অশ্লীল video share করবেন না",
+        "sex education কেন দরকার", "porn ছাড়ার পর আমার experience"
+    ).map { normalize(it) }.distinct()
+
+    private val SAFE_CONTEXT: List<String> = listOf(
+        "ভালো নয়", "ভালো না", "উচিত না",
+        "উচিত নয়", "হারাম", "গুনাহ",
+        "পাপ", "ক্ষতি", "ক্ষতিকর",
+        "কুফল", "অপকারিতা", "দূরে থাক",
+        "বাঁচার উপায়", "মুক্তির উপায়", "ছাড়ার উপায়",
+        "ছাড়তে চাই", "বন্ধ করুন", "ব্লক করার",
+        "আসক্তি", "প্রতিরোধ", "সচেতনতা",
+        "বিরুদ্ধে", "অপরাধ", "শাস্তি",
+        "আইন", "তওবা", "দোয়া",
+        "how to quit", "how to stop", "how to block",
+        "harmful", "danger", "addiction",
+        "recovery", "avoid", "say no",
+        "awareness", "prevention", "valo na",
+        "bhalo noy", "uchit na", "charar upay",
+        "bachar upay", "khoti"
+    ).map { normalize(it) }.distinct()
+    private val POSITIVE_REGEX: List<Pair<String, Regex>> by lazy {
+        POSITIVE_PHRASES.sortedByDescending { it.length }.map { phrase ->
+            val parts = phrase.split(Regex("[\\s-]+")).filter { it.isNotEmpty() }
+            parts.first() to Regex(
+                "(?<![\\p{L}\\p{M}\\p{N}])" +
+                    parts.joinToString("[^\\p{L}\\p{M}\\p{N}]+") {
+                        Regex.escape(it)
+                    } +
+                    "(?![\\p{L}\\p{M}\\p{N}])")
+        }
+    }
+    private val SAFE_REGEX: List<Pair<String, Regex>> by lazy {
+        SAFE_CONTEXT.map { term ->
+            val parts = term.split(Regex("[\\s-]+")).filter { it.isNotEmpty() }
+            parts.first() to Regex(
+                "(?<![\\p{L}\\p{M}\\p{N}])" +
+                    parts.joinToString("[^\\p{L}\\p{M}\\p{N}]+") {
+                        Regex.escape(it)
+                    })
+        }
+    }
+    // Subjects a safe-context sentence can clear. Other explicit
+    // words in the same sentence (fuck, গুদ...) still block.
+    private val POSITIVE_SUBJECTS: List<String> = listOf(
+        "pornography", "porn", "পর্নোগ্রাফি", "পর্নো", "পর্ন",
+        "নীল ছবি", "ব্লু ফিল্ম", "blue film", "অশ্লীল ভিডিও",
+        "অশ্লীল কনটেন্ট", "অশ্লীলতা", "যৌনতা", "নগ্ন ছবি",
+        "এডাল্ট ভিডিও", "adult content", "obscene videos",
+        "obscene video", "oshlil video", "oshlilota",
+        "চটি গল্প", "sex education", "যৌন শিক্ষা",
+        "যৌন হয়রানি", "যৌন নির্যাতন", "হস্তমৈথুন",
+        "পতিতাবৃত্তি", "ধর্ষণের ভিডিও", "লিক ভিডিও",
+        "nude photos", "nude photo"
+    ).map { normalize(it) }.sortedByDescending { it.length }
+
+    private fun stripPositiveContext(text: String): String {
+        var t = text
+        for ((first, regex) in POSITIVE_REGEX) {
+            if (t.contains(first)) t = regex.replace(t, " ")
+        }
+        // Safe context, sentence by sentence.
+        return t.split(Regex("(?<=[।.!?\\n])")).joinToString("") { part ->
+            val safe = SAFE_REGEX.any { (first, regex) ->
+                part.contains(first) && regex.containsMatchIn(part)
+            }
+            if (safe && !hasAdultContext(part)) {
+                var s = part
+                for (subject in POSITIVE_SUBJECTS) {
+                    if (s.contains(subject)) s = s.replace(subject, " ")
+                }
+                s
+            } else part
+        }
+    }
+
     /** Moral-tier hit, gated by typed input / adult context. */
     private fun matchedMoralTerm(text: String, typed: Boolean): String? {
         for ((term, regex) in MORAL_REGEX) {
@@ -517,7 +682,8 @@ object KeywordBlocklist {
                 if (regex.containsMatchIn(domainText)) return domain
             }
         }
-        val text = stripAntiContextPorn(stripAllowlisted(normalized))
+        val text = stripPositiveContext(
+            stripAntiContextPorn(stripAllowlisted(normalized)))
         for (term in SUBSTRING_ROOTS) {
             if (text.contains(term)) return term
         }
