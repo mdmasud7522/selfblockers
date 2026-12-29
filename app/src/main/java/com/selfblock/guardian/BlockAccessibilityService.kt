@@ -100,6 +100,36 @@ class BlockAccessibilityService : AccessibilityService() {
             fullKeywordScan(pkg, getSharedPreferences("guardian_prefs", MODE_PRIVATE))
         }
     }
+    // --- Draft-word grace (5.2, user design) ---
+    // A word typed by mistake stays as a chat draft: opening the
+    // chat blocks every time, so the draft can never be deleted.
+    // Flow: first detection blocks (or, for a chat-LIST preview
+    // "Draft: Xxx", only warns -- blocking the list would trap
+    // the user outside the chat). The NEXT detection of the same
+    // word in the same app (opening that chat) gets a 3-second
+    // grace with a warning to delete the draft or leave; after
+    // 3s the screen is rescanned and blocks again if the word
+    // is still there. Grace is once per episode: after a grace
+    // that ends in a block, repeats block immediately for a
+    // 5-minute cooldown before grace is offered again. A NEW
+    // adult word typed during grace still blocks at once; only
+    // the repeated draft word is graced.
+    private var lastKeywordBlockWord = ""
+    private var lastKeywordBlockPackage = ""
+    private var lastKeywordBlockAt = 0L
+    private var draftGraceLeftApp = false
+    private var draftPreviewArmed = false
+    private var graceWord = ""
+    private var gracePackage = ""
+    private var graceUntil = 0L
+    private var graceCooldownWord = ""
+    private var graceCooldownPackage = ""
+    private var graceCooldownUntil = 0L
+    private var lastDraftWarnWord = ""
+    private var lastDraftWarnPackage = ""
+    private var lastDraftWarnAt = 0L
+    private val graceCheck = Runnable { checkGraceExpiry() }
+
     // Recents task-removal watch (best-effort, see watchRecents).
     private var recentsBaseline: Set<String> = emptySet()
     private var recentsEnteredAt = 0L
@@ -444,6 +474,10 @@ class BlockAccessibilityService : AccessibilityService() {
         // back to the same app does NOT re-prompt.
         val launcherPkg = ExcludedApps.launcherPackage(this)
         if (packageName == "com.android.systemui" || packageName == launcherPkg) {
+            if (lastKeywordBlockPackage.isNotEmpty() &&
+                packageName != lastKeywordBlockPackage) {
+                draftGraceLeftApp = true
+            }
             val cls = event.className?.toString()?.lowercase() ?: ""
             val isRecents = cls.contains("recent") || cls.contains("overview")
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
@@ -490,6 +524,10 @@ class BlockAccessibilityService : AccessibilityService() {
         }
 
         if (packageName != lastForegroundPackage) {
+            if (lastKeywordBlockPackage.isNotEmpty() &&
+                packageName != lastKeywordBlockPackage) {
+                draftGraceLeftApp = true
+            }
             if (promptingForPackage.isNotEmpty() && promptingForPackage != packageName &&
                 !UnlockGrace.isUnlocked(promptingForPackage)) {
                 promptingForPackage = ""
@@ -560,10 +598,14 @@ class BlockAccessibilityService : AccessibilityService() {
         // nodes and off-screen list items kept blocking PLAYit with
         // no such word visible. Source node: editable, visible,
         // on-screen text only; no hintText, no contentDescription.
-        val immediateSegments = mutableListOf<String>()
+        // (segment, typedNow): text-change event text is what the
+        // user just typed; the source editable node's text may be
+        // a pre-existing draft seen on opening the chat (5.2
+        // grace applies to that, never to fresh typing).
+        val immediateSegments = mutableListOf<Pair<String, Boolean>>()
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
             event.text?.forEach { t ->
-                if (t.isNotBlank()) immediateSegments.add(t.toString())
+                if (t.isNotBlank()) immediateSegments.add(t.toString() to true)
             }
         }
         val source = try { event.source } catch (_: Exception) { null }
@@ -572,19 +614,20 @@ class BlockAccessibilityService : AccessibilityService() {
                 if (!source.isPassword && source.isEditable &&
                     isOnScreen(source)) {
                     source.text?.let {
-                        if (it.isNotBlank()) immediateSegments.add(it.toString())
+                        if (it.isNotBlank()) immediateSegments.add(it.toString() to false)
                     }
                 }
             } catch (_: Exception) {
             } finally { source.recycle() }
         }
-        for (segment in immediateSegments) {
+        for ((segment, typedNow) in immediateSegments) {
             // Typed/input text: moral words block here even though
             // the same word in page text (full scan below) does not.
             val term = KeywordBlocklist.matchedTerm(segment, typed = true)
                 ?: CustomBlocklist.matchedTerm(prefs, segment)
             if (term != null) {
-                triggerBlock(packageName, prefs, now, term, segment); return
+                triggerBlock(packageName, prefs, now, term, segment,
+                    typed = typedNow); return
             }
         }
 
@@ -623,10 +666,19 @@ class BlockAccessibilityService : AccessibilityService() {
         // Match per visible node segment, never across nodes, and
         // remember the exact segment for the overlay/notification
         // diagnostic (on-device only).
-        for (segment in segments.distinct()) {
+        for ((segment, isDraftPreview) in segments.distinct()) {
             val term = KeywordBlocklist.matchedTerm(segment)
                 ?: CustomBlocklist.matchedTerm(prefs, segment)
             if (term != null) {
+                if (isDraftPreview) {
+                    // Chat-list "Draft: Xxx" preview (5.2): warn
+                    // and arm the grace, NEVER hard-block the
+                    // list -- that would trap the user outside
+                    // the chat with no way to delete the draft.
+                    // Opening the chat then gets the 3s grace.
+                    recordDraftPreview(packageName, term, now)
+                    continue
+                }
                 triggerBlock(packageName, prefs, now, term, segment)
                 return
             }
@@ -634,8 +686,8 @@ class BlockAccessibilityService : AccessibilityService() {
     }
 
     /** Visible text segments of the foreground app's active window. */
-    private fun collectVisibleSegments(packageName: String): List<String> {
-        val segments = mutableListOf<String>()
+    private fun collectVisibleSegments(packageName: String): List<Pair<String, Boolean>> {
+        val segments = mutableListOf<Pair<String, Boolean>>()
         val counter = intArrayOf(0)
         val roots = mutableListOf<AccessibilityNodeInfo>()
         try {
@@ -681,6 +733,119 @@ class BlockAccessibilityService : AccessibilityService() {
         if (bounds.width() <= 0 || bounds.height() <= 0) return false
         val dm = resources.displayMetrics
         return Rect.intersects(bounds, Rect(0, 0, dm.widthPixels, dm.heightPixels))
+    }
+
+    /** Bounds intersect the screen (visibility flag ignored). */
+    private fun boundsOnScreen(node: AccessibilityNodeInfo): Boolean {
+        val bounds = Rect()
+        node.getBoundsInScreen(bounds)
+        if (bounds.width() <= 0 || bounds.height() <= 0) return false
+        val dm = resources.displayMetrics
+        return Rect.intersects(bounds, Rect(0, 0, dm.widthPixels, dm.heightPixels))
+    }
+
+    private val draftMarkers = listOf("draft:", "ড্রাফ্ট:", "খসড়া:")
+
+    private fun isDraftPreviewText(text: String): Boolean {
+        // A list preview STARTS with the label ("Draft: Xxx");
+        // a chat message merely quoting "draft: ..." mid-text
+        // is ordinary visible text and still blocks.
+        val lower = text.trim().lowercase()
+        return draftMarkers.any { lower.startsWith(it) }
+    }
+
+    /**
+     * The "Draft: ..." part of a chat-list row's text or
+     * contentDescription, or null. Only that labelled part is
+     * returned, never the whole description.
+     */
+    private fun draftPreviewSegment(node: AccessibilityNodeInfo): String? {
+        val candidates = listOfNotNull(
+            node.contentDescription?.toString(),
+            node.text?.toString())
+        for (candidate in candidates) {
+            val lower = candidate.lowercase()
+            for (marker in draftMarkers) {
+                val idx = lower.indexOf(marker)
+                if (idx >= 0) {
+                    return candidate.substring(idx)
+                        .substringBefore("\n").take(200)
+                }
+            }
+        }
+        return null
+    }
+
+    /**
+     * Chat-list draft preview seen (5.2): record it as the first
+     * detection and warn once, but do not block the list. The
+     * grace is armed so opening that chat gives 3 seconds to
+     * delete the draft instead of an instant block.
+     */
+    private fun recordDraftPreview(packageName: String, term: String, now: Long) {
+        val word = term.lowercase()
+        lastKeywordBlockWord = word
+        lastKeywordBlockPackage = packageName
+        lastKeywordBlockAt = now
+        draftGraceLeftApp = true
+        draftPreviewArmed = true
+        if (lastDraftWarnWord == word &&
+            lastDraftWarnPackage == packageName &&
+            now - lastDraftWarnAt < 10 * 60_000L) return
+        lastDraftWarnWord = word
+        lastDraftWarnPackage = packageName
+        lastDraftWarnAt = now
+        NotificationHelper.showDraftWarning(this, word)
+    }
+
+    private fun startDraftGrace(packageName: String, word: String, now: Long) {
+        graceWord = word
+        gracePackage = packageName
+        graceUntil = now + 3_000L
+        draftPreviewArmed = false
+        handler.removeCallbacks(graceCheck)
+        handler.postDelayed(graceCheck, 3_000L)
+        NotificationHelper.showGraceWarning(this, word)
+        try {
+            Toast.makeText(this,
+                "Remove '$word' or leave this screen \u2014 3s",
+                Toast.LENGTH_LONG).show()
+        } catch (_: Throwable) { }
+    }
+
+    /**
+     * Grace expired: rescan. Still on the same screen with the
+     * word present (outside a list preview) -> block, and no
+     * new grace for 5 minutes. Word deleted or user left ->
+     * no block, episode cleared.
+     */
+    private fun checkGraceExpiry() {
+        if (graceUntil == 0L) return
+        val pkg = gracePackage
+        graceWord = ""
+        gracePackage = ""
+        graceUntil = 0L
+        if (pkg.isEmpty() || pkg != lastForegroundPackage) return
+        val prefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        for ((segment, isDraftPreview) in collectVisibleSegments(pkg).distinct()) {
+            if (isDraftPreview) continue
+            val term = KeywordBlocklist.matchedTerm(segment)
+                ?: CustomBlocklist.matchedTerm(prefs, segment)
+            if (term != null) {
+                graceCooldownWord = term.lowercase()
+                graceCooldownPackage = pkg
+                graceCooldownUntil = now + 5 * 60_000L
+                triggerBlock(pkg, prefs, now, term, segment,
+                    bypassGrace = true)
+                return
+            }
+        }
+        // Draft removed in time: clear the episode so typing the
+        // word again is a fresh first detection.
+        lastKeywordBlockWord = ""
+        lastKeywordBlockPackage = ""
+        draftPreviewArmed = false
     }
 
     /**
@@ -760,13 +925,13 @@ class BlockAccessibilityService : AccessibilityService() {
     }
 
     private fun recentsPresentPackages(labels: Map<String, String>): Set<String> {
-        val segs = mutableListOf<String>()
+        val segs = mutableListOf<Pair<String, Boolean>>()
         val root = try { rootInActiveWindow } catch (_: Exception) { null }
         if (root != null) {
             try { collectText(root, segs, intArrayOf(0)) } catch (_: Exception) {
             } finally { root.recycle() }
         }
-        val text = segs.joinToString(" ").lowercase()
+        val text = segs.joinToString(" ") { it.first }.lowercase()
         return labels.filterValues { it.isNotEmpty() && text.contains(it) }.keys
     }
 
@@ -779,10 +944,10 @@ class BlockAccessibilityService : AccessibilityService() {
         event.contentDescription?.let { sb.append(it).append(' ') }
         val root = rootInActiveWindow
         if (root != null) {
-            val segs = mutableListOf<String>()
+            val segs = mutableListOf<Pair<String, Boolean>>()
             try {
                 collectText(root, segs, intArrayOf(0))
-                sb.append(segs.joinToString(" "))
+                sb.append(segs.joinToString(" ") { it.first })
             } catch (_: Exception) {
             } finally { root.recycle() }
         }
@@ -881,7 +1046,7 @@ class BlockAccessibilityService : AccessibilityService() {
      * suggestion rows) are reached before deep feed subtrees eat the
      * node budget -- depth-first with a 700 cap missed Instagram search.
      */
-    private fun collectText(node: AccessibilityNodeInfo?, out: MutableList<String>,
+    private fun collectText(node: AccessibilityNodeInfo?, out: MutableList<Pair<String, Boolean>>,
                             counter: IntArray, depth: Int = 0) {
         if (node == null) return
         val queue = java.util.ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
@@ -912,8 +1077,22 @@ class BlockAccessibilityService : AccessibilityService() {
                         // word above/below the visible part (not
                         // shown to the user) still blocked.
                         val visible = visiblePortion(n, txt.toString())
-                        if (visible.isNotBlank()) out.add(visible)
+                        if (visible.isNotBlank()) {
+                            out.add(visible to isDraftPreviewText(visible))
+                        }
                     }
+                }
+                // Chat-list draft previews (5.2): Telegram draws
+                // its rows itself and WhatsApp summarises the row,
+                // so "Draft: Xxx" may exist ONLY in the row node's
+                // contentDescription, never as a text node -- that
+                // is why the preview was not detected. Extract
+                // ONLY the part from the visible "Draft:" label
+                // onward, and only for a node whose bounds are on
+                // screen; other contentDescriptions (hidden
+                // labels) stay unscanned, as before.
+                if (!n.isPassword && boundsOnScreen(n)) {
+                    draftPreviewSegment(n)?.let { out.add(it to true) }
                 }
                 if (d <= 60) {
                     for (i in 0 until n.childCount) {
@@ -969,7 +1148,7 @@ class BlockAccessibilityService : AccessibilityService() {
      * search-like nodes only (the search box and what was typed in it),
      * wherever they sit in the tree.
      */
-    private fun collectPriorityText(node: AccessibilityNodeInfo?, out: MutableList<String>,
+    private fun collectPriorityText(node: AccessibilityNodeInfo?, out: MutableList<Pair<String, Boolean>>,
                                     counter: IntArray) {
         if (node == null) return
         val queue = java.util.ArrayDeque<AccessibilityNodeInfo>()
@@ -992,7 +1171,7 @@ class BlockAccessibilityService : AccessibilityService() {
                     viewId.contains("input")
                 if (priority && !n.isPassword && isOnScreen(n)) {
                     n.text?.let {
-                        if (it.isNotBlank()) out.add(it.toString())
+                        if (it.isNotBlank()) out.add(it.toString() to false)
                     }
                 }
                 for (i in 0 until n.childCount) {
@@ -1068,8 +1247,44 @@ class BlockAccessibilityService : AccessibilityService() {
 
     private fun triggerBlock(
         packageName: String, prefs: SharedPreferences, now: Long,
-        suspiciousWord: String? = null, snippet: String? = null
+        suspiciousWord: String? = null, snippet: String? = null,
+        typed: Boolean = false, bypassGrace: Boolean = false
     ) {
+        // Draft-word grace (5.2). See the state fields above.
+        val word = suspiciousWord?.lowercase() ?: ""
+        if (!bypassGrace && word.isNotEmpty()) {
+            if (now < graceUntil && packageName == gracePackage) {
+                if (word == graceWord) {
+                    // The graced draft word itself, including
+                    // text-change events while deleting it.
+                    return
+                }
+                // A different adult word during grace: no grace.
+                handler.removeCallbacks(graceCheck)
+                graceWord = ""; gracePackage = ""; graceUntil = 0L
+            } else if (!typed &&
+                word == lastKeywordBlockWord &&
+                packageName == lastKeywordBlockPackage &&
+                (draftPreviewArmed ||
+                    (draftGraceLeftApp &&
+                        now - lastKeywordBlockAt >= 3_000L)) &&
+                !(word == graceCooldownWord &&
+                    packageName == graceCooldownPackage &&
+                    now < graceCooldownUntil)) {
+                // Same word, same app, detected again after a
+                // first block (or a list-preview warning):
+                // 3 seconds to delete the draft or leave.
+                startDraftGrace(packageName, word, now)
+                return
+            }
+        }
+        if (word.isNotEmpty()) {
+            lastKeywordBlockWord = word
+            lastKeywordBlockPackage = packageName
+            lastKeywordBlockAt = now
+            draftGraceLeftApp = false
+            draftPreviewArmed = false
+        }
         val lastNotified = lastNotifiedAt[packageName] ?: 0L
         if (now - lastNotified > NOTIFY_COOLDOWN_MS) {
             lastNotifiedAt[packageName] = now

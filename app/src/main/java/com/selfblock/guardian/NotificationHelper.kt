@@ -92,6 +92,42 @@ object NotificationHelper {
         }
     }
 
+    /**
+     * Chat-list draft preview (5.2): warning only, the list is
+     * never hard-blocked for a draft preview. Opening the chat
+     * gives the 3-second grace to delete it.
+     */
+    fun showDraftWarning(context: Context, word: String) {
+        ensureChannel(context, CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_DEFAULT)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setContentTitle("Draft-এ সন্দেহজনক শব্দ আছে")
+            .setContentText("চ্যাট খুলে '$word' মুছে ফেলো \u2014 3 সেকেন্ড সময় পাবে")
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setOngoing(false)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+        try {
+            NotificationManagerCompat.from(context).notify(2100, builder.build())
+        } catch (_: SecurityException) { }
+    }
+
+    /** Draft grace running (5.2): delete the word or leave, 3s. */
+    fun showGraceWarning(context: Context, word: String) {
+        ensureChannel(context, CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_DEFAULT)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setContentTitle("Draft word detected")
+            .setContentText("Remove '$word' or leave this screen \u2014 3s")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setOngoing(false)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+        try {
+            NotificationManagerCompat.from(context).notify(2101, builder.build())
+        } catch (_: SecurityException) { }
+    }
+
     fun isAccessibilityEnabled(context: Context): Boolean {
         val enabled = Settings.Secure.getString(
             context.contentResolver,
