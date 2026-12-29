@@ -22,6 +22,13 @@ import java.security.MessageDigest
  */
 class AppOpenLockPromptActivity : FragmentActivity() {
 
+    companion object {
+        /** Custom Block entry: also accept the master PIN (pin_hash)
+         *  and fingerprint, even if the separate App Open Lock
+         *  password was never set. */
+        const val EXTRA_ACCEPT_MASTER_PIN = "accept_master_pin"
+    }
+
     private var biometricPrompt: BiometricPrompt? = null
     private var succeeded = false
     private var canUseBiometric = false
@@ -33,21 +40,25 @@ class AppOpenLockPromptActivity : FragmentActivity() {
         setContentView(R.layout.activity_app_open_lock_prompt)
 
         val prefs = getSharedPreferences(AppOpenLock.PREFS, MODE_PRIVATE)
+        val acceptMasterPin = intent.getBooleanExtra(EXTRA_ACCEPT_MASTER_PIN, false)
         val storedPinHash = prefs.getString(AppOpenLock.KEY_PIN_HASH, null)
-        val fingerprintEnabled = prefs.getBoolean(AppOpenLock.KEY_FINGERPRINT_ENABLED, false)
+        val masterPinHash = if (acceptMasterPin) prefs.getString("pin_hash", null) else null
+        val fingerprintEnabled = prefs.getBoolean(AppOpenLock.KEY_FINGERPRINT_ENABLED, false) ||
+            acceptMasterPin
 
         pinInput = findViewById(R.id.openLockPromptPinInput)
         val unlockButton = findViewById<Button>(R.id.openLockPromptUnlockButton)
         val fingerprintButton = findViewById<Button>(R.id.openLockPromptFingerprintButton)
 
-        if (storedPinHash == null) {
+        if (storedPinHash == null && masterPinHash == null) {
             pinInput.visibility = View.GONE
             unlockButton.visibility = View.GONE
         } else {
             unlockButton.setOnClickListener {
                 if (succeeded) return@setOnClickListener
                 val entered = pinInput.text.toString()
-                if (hash(entered) == storedPinHash) {
+                if (hash(entered) == storedPinHash ||
+                    (masterPinHash != null && hash(entered) == masterPinHash)) {
                     biometricPrompt?.cancelAuthentication()
                     succeed()
                 } else {
@@ -66,7 +77,7 @@ class AppOpenLockPromptActivity : FragmentActivity() {
             fingerprintButton.setOnClickListener { showBiometricPrompt() }
         } else {
             fingerprintButton.visibility = View.GONE
-            if (storedPinHash == null) {
+            if (storedPinHash == null && masterPinHash == null) {
                 Toast.makeText(this, "Fingerprint unavailable — opening without it this time.", Toast.LENGTH_LONG).show()
                 succeed()
             }

@@ -31,10 +31,23 @@ class CustomBlockActivity : Activity() {
         // Content is never set before the prompt succeeds; Back /
         // cancel finishes without revealing the list. Returning
         // from Custom Block does not clear the app session.
-        if (AppOpenLock.isConfigured(this) &&
-            !(savedInstanceState != null && AppOpenLock.isVerifiedNow())) {
+        // 6.1: EVERY fresh entry verifies, regardless of session.
+        // Root cause of 6.0 showing no lock: this checked only
+        // AppOpenLock.isConfigured() = the SEPARATE App Open Lock
+        // password (applaunch_pin_hash). The user never set that
+        // separate password, so the check was false and Custom
+        // Block opened straight away. The master PIN (pin_hash)
+        // always exists once protection is set up, so the prompt
+        // now also accepts the master PIN / fingerprint.
+        val restoredUnlocked = savedInstanceState?.getBoolean("custom_unlocked") == true &&
+            AppOpenLock.isVerifiedNow()
+        if ((AppOpenLock.isConfigured(this) || Protection.hasPin(this)) &&
+            !restoredUnlocked) {
+            AppOpenLock.verifiedThisSession = false
             AppOpenLock.promptShowing = true
-            startActivityForResult(Intent(this, AppOpenLockPromptActivity::class.java), REQ_LOCK)
+            val intent = Intent(this, AppOpenLockPromptActivity::class.java)
+            intent.putExtra(AppOpenLockPromptActivity.EXTRA_ACCEPT_MASTER_PIN, true)
+            startActivityForResult(intent, REQ_LOCK)
         } else {
             setupContent()
         }
@@ -52,6 +65,7 @@ class CustomBlockActivity : Activity() {
     }
 
     private fun setupContent() {
+        contentShown = true
         setContentView(R.layout.activity_custom_block)
 
         prefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
@@ -99,6 +113,13 @@ class CustomBlockActivity : Activity() {
                 .show()
         }
     }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("custom_unlocked", contentShown)
+    }
+
+    private var contentShown = false
 
     fun goBack(view: android.view.View) { finish() }
 }
