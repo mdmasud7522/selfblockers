@@ -49,6 +49,12 @@ class NsfwClassifier(context: Context) {
 
     private var interpreter: Interpreter? = null
     private var verifier: NudityVerifier? = null
+    // 7.3: a verifier that throws at run time must not silently
+    // veto every block (verify() returned 0, score capped below
+    // threshold, explicit images passed). Once it fails, fall
+    // back to the screener alone, like a load failure.
+    @Volatile var verifierBroken: Boolean = false
+        private set
 
     /** Why the verifier failed to load, for a user-visible toast. */
     var verifierError: String? = null
@@ -170,6 +176,7 @@ class NsfwClassifier(context: Context) {
             lastScanInstantConfirmed = false
 
             var best: Float? = null
+            var secondBest = 0f
             var failed = false
             var maxHentai = 0f
             var explicit = 0f
@@ -195,7 +202,9 @@ class NsfwClassifier(context: Context) {
                         if (score == null) {
                             failed = true
                         } else {
-                            if (best == null || score > best) best = score
+                            if (best == null || score > best) {
+                                secondBest = best ?: 0f; best = score
+                            } else if (score > secondBest) secondBest = score
                             if (lastTileHentai > maxHentai) maxHentai = lastTileHentai
                             if (score >= SCREEN_THRESHOLD) {
                                 val v = verify(t)
@@ -219,11 +228,18 @@ class NsfwClassifier(context: Context) {
             // verifier could not be loaded (old behaviour).
             var effective = best
             if (effective != null) {
-                if (verifier == null) {
+                if (verifier == null || verifierBroken) {
                     lastScanInstantConfirmed = effective >= HIGH_THRESHOLD
                 } else if (explicit >= NudityVerifier.MIN_CONFIDENCE) {
                     effective = maxOf(explicit, BLOCK_THRESHOLD)
                     lastScanInstantConfirmed = explicit >= 0.60f
+                } else if (effective >= 0.95f && secondBest >= 0.60f) {
+                    // 7.3: screener is certain on two tiles but the
+                    // body-part detector sees no exposed part
+                    // (covered/posed explicit scene, measured
+                    // screener 0.99-1.0 with verifier <0.35 on the
+                    // user's missed frames). Block on the screener.
+                    lastScanInstantConfirmed = true
                 } else if (maxHentai >= HENTAI_ONLY_THRESHOLD) {
                     effective = maxOf(maxHentai, BLOCK_THRESHOLD)
                 } else {
@@ -305,6 +321,8 @@ class NsfwClassifier(context: Context) {
         verifier?.explicitScore(square) ?: 0f
     } catch (e: Throwable) {
         Log.w(TAG, "verify failed: ${e.message}")
+        verifierBroken = true
+        verifierError = "run: ${e.javaClass.simpleName}: ${e.message}"
         0f
     }
 

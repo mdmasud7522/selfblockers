@@ -161,6 +161,7 @@ class BlockAccessibilityService : AccessibilityService() {
     // it settles at the fastest interval the phone allows
     // instead of failing every other tick.
     private var nextScreenshotDelayMs = 500L
+    private var overlayPromptSince = 0L
     private var lastScreenshotAttemptAt = 0L
     @Volatile private var screenshotAccessErrorShown = false
 
@@ -323,13 +324,26 @@ class BlockAccessibilityService : AccessibilityService() {
             System.currentTimeMillis() - screenshotInFlightAt > 3_000L) {
             screenshotInFlight = false
         }
-        if (screenshotInFlight || overlayShowing || promptShowing) return
+        // 7.3 self-heal: overlay/prompt flags stuck true (activity
+        // killed before onDestroy) stopped ALL image scanning
+        // silently. They only legitimately show for seconds.
+        if ((overlayShowing || promptShowing) &&
+            System.currentTimeMillis() - overlayPromptSince > 10_000L) {
+            overlayShowing = false; promptShowing = false
+        }
+        if (overlayShowing || promptShowing) {
+            if (overlayPromptSince == 0L)
+                overlayPromptSince = System.currentTimeMillis()
+            return
+        }
+        overlayPromptSince = 0L
+        if (screenshotInFlight) return
         if (System.currentTimeMillis() - lastScreenshotAttemptAt <
             nextScreenshotDelayMs) return
         // Never scan banking/financial/crypto, our own app, SystemUI,
         // Settings or the launcher: no screenshot is even taken.
         val fg = lastForegroundPackage
-        if (fg.isEmpty() || fg == packageName || fg == "com.android.systemui" ||
+        if (fg == packageName || fg == "com.android.systemui" ||
             fg in SETTINGS_PACKAGES || ExcludedApps.isScanExcluded(this, fg) ||
             isPermissionOrInstallerPackage(fg) || isCameraAppPackage(fg)) return
         screenshotInFlight = true
