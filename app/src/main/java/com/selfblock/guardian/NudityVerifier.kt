@@ -27,10 +27,16 @@ class NudityVerifier(context: Context) {
         private const val CLASS_COUNT = 18
         // Tune on real frames. Lower = catches more, more mistakes.
         const val MIN_CONFIDENCE = 0.35f
+        // Class 14 (MALE_GENITALIA_EXPOSED) falsely fires on normal
+        // face close-ups (seen up to 0.61), so it alone needs 0.70.
+        private const val MALE_GENITALIA_MIN = 0.70f
         // NudeNet label indices that count as explicit:
         // 2 buttocks, 3 female breast, 4 female genitalia,
         // 6 anus, 14 male genitalia (all EXPOSED).
         private val EXPLICIT = intArrayOf(2, 3, 4, 6, 14)
+
+        private fun thresholdFor(cls: Int): Float =
+            if (cls == 14) MALE_GENITALIA_MIN else MIN_CONFIDENCE
     }
 
     private val env = OrtEnvironment.getEnvironment()
@@ -49,7 +55,12 @@ class NudityVerifier(context: Context) {
         }
     }
 
-    /** Highest confidence of any explicit class, 0..1. */
+    /**
+     * Highest confidence of any explicit class that clears its own
+     * per-class threshold, 0..1; 0 when none does. Filtering here
+     * (not in the caller) means a class-14 score below 0.70 can
+     * never reach NsfwClassifier's MIN_CONFIDENCE checks and block.
+     */
     fun explicitScore(square: Bitmap): Float {
         // Draw into a software SIZE x SIZE canvas (tiles are square).
         val input = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
@@ -84,7 +95,8 @@ class NudityVerifier(context: Context) {
                 check(out.size == 4 + CLASS_COUNT) { "unexpected output ${out.size}" }
                 var best = 0f
                 for (c in EXPLICIT) {
-                    for (v in out[4 + c]) if (v > best) best = v
+                    val threshold = thresholdFor(c)
+                    for (v in out[4 + c]) if (v >= threshold && v > best) best = v
                 }
                 return best
             }

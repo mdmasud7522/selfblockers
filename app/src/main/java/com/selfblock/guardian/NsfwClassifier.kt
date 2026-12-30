@@ -33,7 +33,7 @@ class NsfwClassifier(context: Context) {
         private const val TAG = "NsfwClassifier"
         private const val MODEL_FILE = "nsfw5_model.tflite"
         private const val INPUT_SIZE = 224
-        private const val MAX_FRAME_AXIS = 560 // 6.7 speed, kept from repo
+        private const val MAX_FRAME_AXIS = 720
         // Kept at 4 (not the 2 in the supplied revision): the
         // user had just reported detection feeling late, and
         // v5.0's 4-thread XNNPACK inference was part of the fix.
