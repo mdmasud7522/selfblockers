@@ -31,14 +31,18 @@ if (modelB64Parts.size == 8) {
     }
 }
 
-// BlazeFace face-guard model (5.6): base64 under app/model/,
-// decoded into assets at build time like the NSFW model.
-val faceB64 = file("model/blazeface.tflite.b64")
-val faceFile = file("src/main/assets/blazeface.tflite")
-if (faceB64.exists()) {
-    val bytes = Base64.getMimeDecoder().decode(faceB64.readText())
-    if (!faceFile.exists() || faceFile.length() != bytes.size.toLong()) {
-        faceFile.parentFile.mkdirs(); faceFile.writeBytes(bytes)
+// NudeNet 320n second-stage verifier (7.1): base64 split parts
+// under app/model/, decoded into assets at build time.
+val nudeB64Parts = (file("model").listFiles { f ->
+    f.name.startsWith("320n.onnx.b64.part")
+}?.sortedBy { it.name } ?: emptyList())
+val nudeFile = file("src/main/assets/320n.onnx")
+check(nudeB64Parts.size == 8) { "320n model parts missing: ${nudeB64Parts.size}/8" }
+if (nudeB64Parts.size == 8) {
+    val bytes = Base64.getMimeDecoder().decode(
+        nudeB64Parts.joinToString("") { it.readText() })
+    if (!nudeFile.exists() || nudeFile.length() != bytes.size.toLong()) {
+        nudeFile.parentFile.mkdirs(); nudeFile.writeBytes(bytes)
     }
 }
 
@@ -124,9 +128,11 @@ android {
         applicationId = "com.selfblock.guardian"
         minSdk = 26
         targetSdk = 34
-        versionCode = 61
-        versionName = "7.0"
+        versionCode = 62
+        versionName = "7.1"
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
+    buildFeatures { buildConfig = true }
 
     signingConfigs {
         create("fixed") {
@@ -146,7 +152,7 @@ android {
         }
     }
     androidResources {
-        noCompress += "tflite"
+        noCompress += listOf("tflite", "onnx")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_1_8
@@ -163,4 +169,6 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
     implementation("org.tensorflow:tensorflow-lite:2.14.0")
     implementation("org.tensorflow:tensorflow-lite-support:0.4.4")
-    implementation("androidx.biometric:biometric:1.1.0")}
+    implementation("androidx.biometric:biometric:1.1.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.27.0")
+}

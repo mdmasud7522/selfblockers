@@ -248,6 +248,13 @@ class BlockAccessibilityService : AccessibilityService() {
                 val c = NsfwClassifier(applicationContext)
                 if (c.isReady()) {
                     nsfwClassifier = c
+                    c.verifierError?.let { why ->
+                        handler.post {
+                            Toast.makeText(this,
+                                "Second check model could not load ($why).",
+                                Toast.LENGTH_LONG).show()
+                        }
+                    }
                     handler.post { refreshImageScanning() }
                 } else {
                     val reason = c.loadError ?: "unknown"

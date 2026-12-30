@@ -16,6 +16,10 @@ import java.nio.ByteOrder
  * [drawings, hentai, neutral, porn, sexy] (class_labels.txt).
  * Runs fully on-device.
  *
+ * 7.0: this model is only the SCREENER. It confuses close-up
+ * faces and skin with porn (0.99 seen on normal reels), so
+ * NudityVerifier now makes the final decision.
+ *
  * 4.8: replaced Yahoo open_nsfw binary SFW/NSFW. That model had
  * no "sexy but clothed" class, so a normal close-up face photo
  * scored 0.84 NSFW and blocked Facebook. This model separates
@@ -29,28 +33,26 @@ class NsfwClassifier(context: Context) {
         private const val TAG = "NsfwClassifier"
         private const val MODEL_FILE = "nsfw5_model.tflite"
         private const val INPUT_SIZE = 224
-        private const val MAX_FRAME_AXIS = 560
+        private const val MAX_FRAME_AXIS = 560 // 6.7 speed, kept from repo
         // Kept at 4 (not the 2 in the supplied revision): the
         // user had just reported detection feeling late, and
         // v5.0's 4-thread XNNPACK inference was part of the fix.
         private const val NUM_THREADS = 4
-        // 5.6 false positives proven on the user's video with
-        // this exact model: a beanie man's neck/face tile scored
-        // porn 0.69 and a sleeping woman's face close-up porn
-        // 0.77 + hentai 0.23 (score 0.999) -- the porn class
-        // itself fires on close-up skin, sexy weight was not the
-        // cause. score = porn + hentai + 0.25 * sexy, and a
-        // block now needs tile agreement (see classifyScreen)
-        // plus a close-up face guard. Sexy alone cannot block.
         const val BLOCK_THRESHOLD = 0.55f
+        // Screener score that sends a tile to the verifier.
+        private const val SCREEN_THRESHOLD = 0.35f
+        // Drawn content the body-part detector may miss.
+        private const val HENTAI_ONLY_THRESHOLD = 0.90f
         // At/above this, one scan blocks immediately.
         const val HIGH_THRESHOLD = 0.80f
     }
 
     private var interpreter: Interpreter? = null
-    private var faceInterpreter: Interpreter? = null
-    private var faceLoadTried = false
-    private val appContext = context.applicationContext
+    private var verifier: NudityVerifier? = null
+
+    /** Why the verifier failed to load, for a user-visible toast. */
+    var verifierError: String? = null
+        private set
 
     /** Why the model failed to load, for a user-visible toast. */
     var loadError: String? = null
@@ -64,11 +66,6 @@ class NsfwClassifier(context: Context) {
     private val pixels = IntArray(INPUT_SIZE * INPUT_SIZE)
     private val output = Array(1) { FloatArray(5) }
     private val inputFloats = FloatArray(INPUT_SIZE * INPUT_SIZE * 3)
-    private val faceInputBuffer: ByteBuffer =
-        ByteBuffer.allocateDirect(4 * 128 * 128 * 3)
-            .order(ByteOrder.nativeOrder())
-    private val facePixels = IntArray(128 * 128)
-
     // Last scanned frame and its score, to skip unchanged screens.
     private var lastPixels = IntArray(0)
     private var currentPixels = IntArray(0)
@@ -76,21 +73,13 @@ class NsfwClassifier(context: Context) {
     private var lastHeight = 0
     private var lastScore: Float? = null
     private var lastTileHentai = 0f
-    // 6.8: full class vector of the last tile run, for the
-    // close-up rule (porn/neutral/sexy split matters there).
-    private var lastClasses = FloatArray(5)
-
     /** 5.9: false when classifyScreen returned the cached score
      *  for an unchanged frame. The service must not count the
      *  same frame twice toward the 2-consecutive rule. */
     @Volatile var lastScanWasNewFrame: Boolean = false
         private set
 
-    /** 5.9: true when tile score AND whole-frame score agree at
-     *  block level in this one scan, so it may block instantly.
-     *  A high tile score alone now waits for a second, distinct
-     *  frame (close-up skin tiles score 0.69-0.77 on normal
-     *  faces). */
+    /** True when this one scan is decisive enough to block at once. */
     @Volatile var lastScanInstantConfirmed: Boolean = false
         private set
 
@@ -111,6 +100,17 @@ class NsfwClassifier(context: Context) {
             loadError = "${e.javaClass.simpleName}: ${e.message}"
             Log.w(TAG, "Model load failed: $loadError")
             interpreter = null
+        }
+        try {
+            val v = NudityVerifier(context)
+            // One dry run, so a wrong model file fails here and
+            // not silently on every scan.
+            val blank = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+            try { v.explicitScore(blank) } finally { blank.recycle() }
+            verifier = v
+        } catch (e: Throwable) {
+            verifierError = "${e.javaClass.simpleName}: ${e.message}"
+            Log.w(TAG, "Verifier load failed: $verifierError")
         }
     }
 
@@ -171,14 +171,15 @@ class NsfwClassifier(context: Context) {
 
             var best: Float? = null
             var failed = false
-            val tileScores = mutableListOf<Float>()
             var maxHentai = 0f
-            var centerClasses: FloatArray? = null
-            val hotStarts = mutableListOf<Int>()
+            var explicit = 0f
             val side = minOf(w, h)
             if (side < 64) {
                 best = classify(scaledFrame)
-                if (best != null) tileScores.add(best)
+                if (best != null) {
+                    maxHentai = lastTileHentai
+                    if (best >= SCREEN_THRESHOLD) explicit = verify(scaledFrame)
+                }
             } else {
                 val long = maxOf(w, h)
                 val starts = listOf((long - side) / 2, 0, long - side).distinct()
@@ -186,78 +187,47 @@ class NsfwClassifier(context: Context) {
                     val x = if (w >= h) start else 0
                     val y = if (w >= h) 0 else start
                     var tile: Bitmap? = null
-                    val score = try {
+                    try {
                         val t = Bitmap.createBitmap(scaledFrame, x, y, side, side)
                         tile = t
-                        classify(t)
+                        val t0 = System.nanoTime()
+                        val score = classify(t)
+                        if (score == null) {
+                            failed = true
+                        } else {
+                            if (best == null || score > best) best = score
+                            if (lastTileHentai > maxHentai) maxHentai = lastTileHentai
+                            if (score >= SCREEN_THRESHOLD) {
+                                val v = verify(t)
+                                explicit = maxOf(explicit, v)
+                                if (BuildConfig.DEBUG) Log.d(TAG, "tile screen=$score nude=$v ms=${(System.nanoTime()-t0)/1000000}")
+                            }
+                        }
                     } catch (e: Throwable) {
                         Log.w(TAG, "tile failed: ${e.message}")
-                        null
+                        failed = true
                     } finally {
                         if (tile !== scaledFrame) tile?.recycle()
                     }
-                    if (score == null) {
-                        failed = true
-                        continue
-                    }
-                    if (best == null || score > best) best = score
-                    tileScores.add(score)
-                    if (score >= BLOCK_THRESHOLD) hotStarts.add(start)
-                    if (centerClasses == null) centerClasses = lastClasses.copyOf()
-                    if (lastTileHentai > maxHentai) maxHentai = lastTileHentai
-                    // 6.7 early decision: two distinct hot tiles
-                    // already satisfy agreement; a third tile
-                    // cannot change the outcome, so stop paying
-                    // for it. One hot tile still needs the rest.
-                    if (tileScores.count { it >= BLOCK_THRESHOLD } >= 2) break
+                    // Confirmed: the other tiles cannot change it.
+                    if (explicit >= NudityVerifier.MIN_CONFIDENCE) break
                 }
             }
 
-            // 6.9 SIMPLIFIED decision. Honest history: 5.6-6.8
-            // stacked vetoes tuned frame-by-frame to the last
-            // false-block video (tile agreement, whole-frame
-            // veto, face guard, close-up rule). Each veto saved
-            // that video and narrowed detection for the next
-            // kind of image. Measured 2026-12-29 on the user's
-            // NEW explicit video: tiles score 0.81-1.0, the
-            // model itself is not the weak point -- the veto
-            // chain and a scan pipeline that can stall silently
-            // are. So: trust the model as designed. Block when
-            // the best tile is hot with any support (second
-            // tile, whole frame, or itself very hot), or the
-            // top two tiles average hot. No whole-frame veto.
-            // Face guard only for a face filling most of the
-            // tile AND a not-decisive score (sleeping-face
-            // frame: face 0.85 of tile; explicit frames with
-            // faces measured <=0.39, so 0.40 was far too eager
-            // to veto). Close-up rule kept as an extra
-            // candidate path. Persistence confirm in the
-            // service still stops one passing scroll frame.
+            // 7.0 decision: the verifier decides. The screener alone
+            // blocks only strongly drawn content, or when the
+            // verifier could not be loaded (old behaviour).
             var effective = best
-            if (effective != null && effective >= 0.40f) {
-                val sorted = tileScores.sortedDescending()
-                val second = sorted.getOrElse(1) { 0f }
-                val veryHot = tileScores.count { it >= 0.85f }
-                val fullScore = if (veryHot >= 2) -1f
-                    else classifySquashed(scaledFrame) ?: 0f
-                val standardAllowed =
-                    (effective >= BLOCK_THRESHOLD &&
-                        (second >= 0.30f || fullScore >= 0.30f ||
-                            effective >= 0.85f)) ||
-                    (effective + second) / 2f >= 0.45f
-                if (!standardAllowed &&
-                    isCloseUpExplicit(scaledFrame, centerClasses)) {
-                    effective = maxOf(effective, 0.60f)
-                } else if (!standardAllowed) {
-                    effective = BLOCK_THRESHOLD - 0.01f
-                } else if (effective < 0.85f &&
-                    maxHentai < 0.6f * effective &&
-                    hasCloseUpFace(scaledFrame, hotStarts)) {
-                    effective = BLOCK_THRESHOLD - 0.01f
+            if (effective != null) {
+                if (verifier == null) {
+                    lastScanInstantConfirmed = effective >= HIGH_THRESHOLD
+                } else if (explicit >= NudityVerifier.MIN_CONFIDENCE) {
+                    effective = maxOf(explicit, BLOCK_THRESHOLD)
+                    lastScanInstantConfirmed = explicit >= 0.60f
+                } else if (maxHentai >= HENTAI_ONLY_THRESHOLD) {
+                    effective = maxOf(maxHentai, BLOCK_THRESHOLD)
                 } else {
-                    lastScanInstantConfirmed = veryHot >= 2 ||
-                        (effective >= HIGH_THRESHOLD &&
-                            fullScore >= BLOCK_THRESHOLD)
+                    effective = minOf(effective, BLOCK_THRESHOLD - 0.01f)
                 }
             }
 
@@ -330,131 +300,12 @@ class NsfwClassifier(context: Context) {
     }
 
 
-    /**
-     * 6.8: single-object close-up the tile agreement misses.
-     * Center tile porn+hentai >= 0.40 with neutral <= 0.62 and
-     * sexy <= 0.10 (measured missed frames; normal reels center
-     * score <= 0.31, sleeping face is stopped by the face
-     * guard), plus a 50%-zoom tile at quarter/half/three-quarter
-     * height scoring >= 0.25, so the explicit region must also
-     * read hot at a second scale. Only run on candidates in
-     * [0.40, agreement-failed), so normal scans pay nothing.
-     */
-    private fun isCloseUpExplicit(frame: Bitmap, center: FloatArray?): Boolean {
-        val c = center ?: return false
-        if (c[1] + c[3] < 0.40f || c[2] > 0.62f || c[4] > 0.10f) return false
-        if (hasCloseUpFace(frame)) return false
-        val side = minOf(frame.width, frame.height)
-        val zs = (side / 2).coerceAtLeast(64)
-        if (zs > frame.width || zs > frame.height) return false
-        for (fy in floatArrayOf(0.25f, 0.5f, 0.75f)) {
-            val x = ((frame.width - zs) / 2).coerceIn(0, frame.width - zs)
-            val y = (frame.height * fy - zs / 2).toInt()
-                .coerceIn(0, frame.height - zs)
-            var tile: Bitmap? = null
-            val score = try {
-                val t = Bitmap.createBitmap(frame, x, y, zs, zs)
-                tile = t
-                classify(t)
-            } catch (e: Throwable) { null } finally { tile?.recycle() }
-            if (score != null && score >= 0.25f) return true
-        }
-        return false
-    }
-
-    /** Whole frame squashed to model size, for the context vote. */
-    private fun classifySquashed(frame: Bitmap): Float? {
-        var scaled: Bitmap? = null
-        return try {
-            val s = Bitmap.createScaledBitmap(frame, INPUT_SIZE, INPUT_SIZE, true)
-            scaled = s
-            runModel(s)
-        } catch (e: Throwable) {
-            Log.w(TAG, "full-frame classify failed: ${e.message}")
-            null
-        } finally {
-            if (scaled !== frame) scaled?.recycle()
-        }
-    }
-
-    /**
-     * True when a large face dominates a tile (BlazeFace box at
-     * least 40% of the tile width, confidence >= 0.5 (5.9:
-     * widened from 55%/0.6, every anchor checked, not only the
-     * best one -- a turned or smaller face escaped before)). Only run
-     * on block candidates, so normal scans pay nothing. Proven
-     * on the user's video frames with this exact model: the
-     * sleeping-face frame gives p=0.79, box 77% of tile; every
-     * other frame box <=35% or p<0.6. MediaPipe BlazeFace
-     * short-range (Apache-2.0, see MODEL_NOTICE.md), 230 KB,
-     * runs on the same TFLite runtime.
-     */
-    private fun hasCloseUpFace(frame: Bitmap, onlyStarts: List<Int> = emptyList()): Boolean {
-        return try {
-            if (!faceLoadTried) {
-                faceLoadTried = true
-                val bytes = appContext.assets.open("blazeface.tflite")
-                    .use { it.readBytes() }
-                val buffer = ByteBuffer.allocateDirect(bytes.size)
-                buffer.order(ByteOrder.nativeOrder())
-                buffer.put(bytes); buffer.rewind()
-                faceInterpreter = Interpreter(buffer,
-                    Interpreter.Options().setNumThreads(2))
-            }
-            val model = faceInterpreter ?: return false
-            val side = minOf(frame.width, frame.height)
-            if (side < 64) return false
-            val long = maxOf(frame.width, frame.height)
-            val starts = if (onlyStarts.isNotEmpty()) onlyStarts.distinct()
-                else listOf((long - side) / 2, 0, long - side).distinct()
-            val input = faceInputBuffer
-            val px = facePixels
-            for (start in starts) {
-                val x = if (frame.width >= frame.height) start else 0
-                val y = if (frame.width >= frame.height) 0 else start
-                var tile: Bitmap? = null
-                var small: Bitmap? = null
-                try {
-                    val t = Bitmap.createBitmap(frame, x, y, side, side)
-                    tile = t
-                    val sm = Bitmap.createScaledBitmap(t, 128, 128, true)
-                    small = sm
-                    sm.getPixels(px, 0, 128, 0, 0, 128, 128)
-                    input.rewind()
-                    for (pixel in px) {
-                        input.putFloat(((pixel shr 16) and 0xFF) / 127.5f - 1f)
-                        input.putFloat(((pixel shr 8) and 0xFF) / 127.5f - 1f)
-                        input.putFloat((pixel and 0xFF) / 127.5f - 1f)
-                    }
-                    input.rewind()
-                    val regressors = Array(1) { Array(896) { FloatArray(16) } }
-                    val classificators = Array(1) { Array(896) { FloatArray(1) } }
-                    val outputs = HashMap<Int, Any>()
-                    // Output order is not guaranteed; identify by shape.
-                    for (i in 0 until model.outputTensorCount) {
-                        val shape = model.getOutputTensor(i).shape()
-                        outputs[i] = if (shape.size == 3 && shape[2] == 16)
-                            regressors else classificators
-                    }
-                    model.runForMultipleInputsOutputs(arrayOf<Any>(input), outputs)
-                    for (i in 0 until 896) {
-                        val logit = classificators[0][i][0]
-                        if (logit < 0f) continue // prob < 0.5
-                        // 6.9: only a face filling most of the
-                        // tile vetoes (sleeping face 0.85);
-                        // 0.40 vetoed real images with faces.
-                        if (regressors[0][i][2] >= 0.60f * 128f) return true
-                    }
-                } finally {
-                    if (small !== tile) small?.recycle()
-                    if (tile !== frame) tile?.recycle()
-                }
-            }
-            false
-        } catch (e: Throwable) {
-            Log.w(TAG, "face guard failed: ${e.message}")
-            false
-        }
+    /** Verifier score for a square image; 0 if it cannot run. */
+    private fun verify(square: Bitmap): Float = try {
+        verifier?.explicitScore(square) ?: 0f
+    } catch (e: Throwable) {
+        Log.w(TAG, "verify failed: ${e.message}")
+        0f
     }
 
     private fun isMostlyBlack(bitmap: Bitmap): Boolean {
@@ -499,7 +350,6 @@ class NsfwClassifier(context: Context) {
         model.run(inputBuffer, output)
         // [drawings, hentai, neutral, porn, sexy]; drawings ignored.
         lastTileHentai = output[0][1]
-        lastClasses = output[0].copyOf()
         return (output[0][1] + output[0][3] + 0.25f * output[0][4])
             .coerceIn(0f, 1f)
     }
