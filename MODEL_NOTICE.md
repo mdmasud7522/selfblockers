@@ -6,7 +6,7 @@ https://github.com/GantMan/nsfw_model (release 1.2.0,
 nsfwjs. It classifies into five classes:
 drawings, hentai, neutral, porn, sexy.
 Committed base64-encoded in split parts under `app/model/`
-(`nsfw5_model.tflite.b64.part1` .. `part8`) and decoded to
+(`nsfw5_model.tflite.b64.part1` .. `part16`) and decoded to
 `app/src/main/assets/nsfw5_model.tflite` at build time by
 `app/build.gradle.kts`.
 SHA-256 of the decoded model:
@@ -50,7 +50,7 @@ SOFTWARE.
 (release v3.4-weights), a YOLOv8-nano body-part detector
 trained with Ultralytics YOLOv8. Committed base64-encoded in
 split parts under `app/model/` (`320n.onnx.b64.part1` ..
-`part8`) and decoded to `app/src/main/assets/320n.onnx` at
+`part16`) and decoded to `app/src/main/assets/320n.onnx` at
 build time. SHA-256 of the decoded model:
 `c15d8273adad2d0a92f014cc69ab2d6c311a06777a55545f2c4eb46f51911f0f`
 

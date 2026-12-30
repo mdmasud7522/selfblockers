@@ -37,8 +37,8 @@ val nudeB64Parts = (file("model").listFiles { f ->
     f.name.startsWith("320n.onnx.b64.part")
 }?.sortedBy { it.name } ?: emptyList())
 val nudeFile = file("src/main/assets/320n.onnx")
-check(nudeB64Parts.size == 8) { "320n model parts missing: ${nudeB64Parts.size}/8" }
-if (nudeB64Parts.size == 8) {
+check(nudeB64Parts.size == 16) { "320n model parts missing: ${nudeB64Parts.size}/16" }
+if (nudeB64Parts.size == 16) {
     val bytes = Base64.getMimeDecoder().decode(
         nudeB64Parts.joinToString("") { it.readText() })
     if (!nudeFile.exists() || nudeFile.length() != bytes.size.toLong()) {
