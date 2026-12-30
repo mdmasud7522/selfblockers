@@ -16,6 +16,7 @@ import android.os.Build
 import android.view.Display
 import android.widget.Toast
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 class BlockAccessibilityService : AccessibilityService() {
 
@@ -140,6 +141,19 @@ class BlockAccessibilityService : AccessibilityService() {
     // consent dialog, shows no cast icon or capture notification,
     // and keeps working while the phone screen-records.
     private val imageExecutor = Executors.newSingleThreadExecutor()
+    // 7.4: screenshot callbacks get their OWN thread. Before,
+    // the callback ran classify() on imageExecutor itself, so
+    // a slow classify (720px frame + verifier on 3 tiles)
+    // queued every later screenshot behind it; the 3s
+    // in-flight reset then piled MORE stale frames into the
+    // same queue. First pass detected, later passes lagged
+    // further and further behind until nothing reacted.
+    private val screenshotExecutor = Executors.newSingleThreadExecutor()
+    // One classify at a time; frames arriving while busy are
+    // DROPPED, never queued (a stale frame is worthless).
+    private val classifyBusy = AtomicBoolean(false)
+    @Volatile private var classifyBusySince = 0L
+    @Volatile private var lastScanCompletedAt = 0L
     @Volatile private var nsfwClassifier: NsfwClassifier? = null
     @Volatile private var nsfwLoading = false
     @Volatile private var screenshotInFlight = false
@@ -316,6 +330,35 @@ class BlockAccessibilityService : AccessibilityService() {
             return
         }
         if (!ImageScanning.isRunning && !screenshotAccessErrorShown) refreshImageScanning()
+        // 7.4 watchdog: scanning is on but no scan has COMPLETED
+        // for 8s (and no overlay/camera pause explains it):
+        // reset every in-flight flag and restart the loop, so a
+        // wedged state heals itself instead of dying silently
+        // behind a "scanning on" icon. A classify hung >20s is
+        // abandoned for a freshly loaded classifier (the old
+        // thread is leaked, scanning resumes on the new one).
+        val nowMs = System.currentTimeMillis()
+        if (lastScanCompletedAt == 0L) lastScanCompletedAt = nowMs
+        val fgNow = lastForegroundPackage
+        if (!overlayShowing && !promptShowing && !cameraInUse &&
+            fgNow.isNotEmpty() && fgNow != packageName &&
+            fgNow != "com.android.systemui" &&
+            fgNow !in SETTINGS_PACKAGES &&
+            !ExcludedApps.isScanExcluded(this, fgNow) &&
+            nowMs - lastScanCompletedAt > 8_000L) {
+            if (BuildConfig.DEBUG) android.util.Log.d("GuardianScan",
+                "watchdog: no completed scan for ${nowMs - lastScanCompletedAt}ms, resetting")
+            screenshotInFlight = false
+            lastScreenshotAttemptAt = 0L
+            lastScanCompletedAt = nowMs
+            if (classifyBusy.get() && nowMs - classifyBusySince > 20_000L) {
+                classifyBusy.set(false)
+                nsfwClassifier = null
+                loadNsfwModelAsync()
+            }
+            handler.removeCallbacks(imageScanLoop)
+            handler.postDelayed(imageScanLoop, nextScreenshotDelayMs)
+        }
         // 6.9 self-heal: if a screenshot callback never arrives,
         // screenshotInFlight stayed true and scanning died
         // silently while the status icon stayed on. Reset
@@ -351,12 +394,34 @@ class BlockAccessibilityService : AccessibilityService() {
         lastScreenshotAttemptAt = System.currentTimeMillis()
         try {
             takeScreenshot(
-                Display.DEFAULT_DISPLAY, imageExecutor,
+                Display.DEFAULT_DISPLAY, screenshotExecutor,
                 object : TakeScreenshotCallback {
                     override fun onSuccess(result: ScreenshotResult) {
-                        try { classifyScreenshot(result, model, fg) }
-                        catch (_: Throwable) { }
-                        finally { screenshotInFlight = false }
+                        // Free the screenshot slot at once; classify
+                        // runs on imageExecutor, or the frame is
+                        // dropped if one is already running.
+                        screenshotInFlight = false
+                        if (!classifyBusy.compareAndSet(false, true)) {
+                            try { result.hardwareBuffer.close() }
+                            catch (_: Throwable) { }
+                            return
+                        }
+                        classifyBusySince = System.currentTimeMillis()
+                        try {
+                            imageExecutor.execute {
+                                try { classifyScreenshot(result, model, fg) }
+                                catch (_: Throwable) { }
+                                finally {
+                                    classifyBusy.set(false)
+                                    lastScanCompletedAt =
+                                        System.currentTimeMillis()
+                                }
+                            }
+                        } catch (_: Throwable) {
+                            classifyBusy.set(false)
+                            try { result.hardwareBuffer.close() }
+                            catch (_: Throwable) { }
+                        }
                     }
                     override fun onFailure(errorCode: Int) {
                         screenshotInFlight = false
@@ -594,6 +659,11 @@ class BlockAccessibilityService : AccessibilityService() {
             imagePositiveStreak = 0
             imagePositivePackage = ""
             imageFirstPositiveAt = 0L
+            // 7.4: returning from the block overlay (or any app
+            // switch) resumes scanning at once -- the 2s block
+            // cooldown must not swallow the first scan back.
+            lastImageBlockAt = 0L
+            lastScanCompletedAt = System.currentTimeMillis()
             scheduleImageScanSoon(200L)
         }
 
@@ -1393,6 +1463,7 @@ class BlockAccessibilityService : AccessibilityService() {
         screenOffReceiver?.let { try { unregisterReceiver(it) } catch (_: Exception) {} }
         handler.removeCallbacksAndMessages(null)
         try { imageExecutor.shutdownNow() } catch (_: Throwable) { }
+        try { screenshotExecutor.shutdownNow() } catch (_: Throwable) { }
         super.onDestroy()
     }
 }
