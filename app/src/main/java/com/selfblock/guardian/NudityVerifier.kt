@@ -39,6 +39,12 @@ class NudityVerifier(context: Context) {
             if (cls == 14) MALE_GENITALIA_MIN else MIN_CONFIDENCE
     }
 
+    /** Class index behind the last explicitScore() result, or
+     *  -1 when no explicit class cleared its threshold (7.5
+     *  block-notification diagnostic). */
+    @Volatile var lastExplicitClass: Int = -1
+        private set
+
     private val env = OrtEnvironment.getEnvironment()
     private val session: OrtSession
     private val pixels = IntArray(SIZE * SIZE)
@@ -94,10 +100,17 @@ class NudityVerifier(context: Context) {
                 val out = (result[0].value as Array<Array<FloatArray>>)[0]
                 check(out.size == 4 + CLASS_COUNT) { "unexpected output ${out.size}" }
                 var best = 0f
+                var bestClass = -1
                 for (c in EXPLICIT) {
                     val threshold = thresholdFor(c)
-                    for (v in out[4 + c]) if (v >= threshold && v > best) best = v
+                    for (v in out[4 + c]) {
+                        if (v >= threshold && v > best) {
+                            best = v
+                            bestClass = c
+                        }
+                    }
                 }
+                lastExplicitClass = bestClass
                 return best
             }
         }

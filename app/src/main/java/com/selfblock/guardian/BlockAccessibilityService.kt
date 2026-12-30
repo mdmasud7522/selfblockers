@@ -140,7 +140,16 @@ class BlockAccessibilityService : AccessibilityService() {
     // No screencast/MediaProjection: takeScreenshot() needs no
     // consent dialog, shows no cast icon or capture notification,
     // and keeps working while the phone screen-records.
-    private val imageExecutor = Executors.newSingleThreadExecutor()
+    // 7.5: var, not val -- the watchdog replaces it when a
+    // classify hangs (see imageScanTick), because a reload
+    // queued on the hung executor would never run.
+    @Volatile private var imageExecutor = Executors.newSingleThreadExecutor()
+    // Bumped when the executor/classifier is abandoned, so a
+    // late-finishing hung task cannot clear the new scan's
+    // busy flag or overwrite the freshly loaded classifier.
+    @Volatile private var scanGeneration = 0
+    // Last verifier runtime error already shown to the user.
+    @Volatile private var verifierErrorShown: String? = null
     // 7.4: screenshot callbacks get their OWN thread. Before,
     // the callback ran classify() on imageExecutor itself, so
     // a slow classify (720px frame + verifier on 3 tiles)
@@ -258,9 +267,15 @@ class BlockAccessibilityService : AccessibilityService() {
     private fun loadNsfwModelAsync() {
         if (nsfwClassifier != null || nsfwLoading) return
         nsfwLoading = true
+        val gen = scanGeneration
         imageExecutor.execute {
             try {
                 val c = NsfwClassifier(applicationContext)
+                if (gen != scanGeneration) {
+                    // Abandoned by the watchdog while loading; the
+                    // replacement executor loads its own classifier.
+                    return@execute
+                }
                 if (c.isReady()) {
                     nsfwClassifier = c
                     c.verifierError?.let { why ->
@@ -285,10 +300,12 @@ class BlockAccessibilityService : AccessibilityService() {
                     }
                 }
             } catch (t: Throwable) {
-                ImageScanning.recordError(this, "model: ${t.javaClass.simpleName}: ${t.message}")
-                handler.post { ImageScanning.setRunning(this, false) }
+                if (gen == scanGeneration) {
+                    ImageScanning.recordError(this, "model: ${t.javaClass.simpleName}: ${t.message}")
+                    handler.post { ImageScanning.setRunning(this, false) }
+                }
             } finally {
-                nsfwLoading = false
+                if (gen == scanGeneration) nsfwLoading = false
             }
         }
     }
@@ -352,8 +369,19 @@ class BlockAccessibilityService : AccessibilityService() {
             lastScreenshotAttemptAt = 0L
             lastScanCompletedAt = nowMs
             if (classifyBusy.get() && nowMs - classifyBusySince > 20_000L) {
+                // 7.5: the hung classify owns imageExecutor's only
+                // thread, so a reload queued on it would never
+                // run. Replace the executor FIRST, abandon the old
+                // one (shutdownNow interrupts what it can; a native
+                // hang leaks that one thread), then reload models
+                // on the new executor.
+                scanGeneration++
+                val oldExecutor = imageExecutor
+                imageExecutor = Executors.newSingleThreadExecutor()
+                try { oldExecutor.shutdownNow() } catch (_: Throwable) { }
                 classifyBusy.set(false)
                 nsfwClassifier = null
+                nsfwLoading = false
                 loadNsfwModelAsync()
             }
             handler.removeCallbacks(imageScanLoop)
@@ -385,8 +413,9 @@ class BlockAccessibilityService : AccessibilityService() {
             nextScreenshotDelayMs) return
         // Never scan banking/financial/crypto, our own app, SystemUI,
         // Settings or the launcher: no screenshot is even taken.
+        // 7.5: unknown foreground (empty) also takes no screenshot.
         val fg = lastForegroundPackage
-        if (fg == packageName || fg == "com.android.systemui" ||
+        if (fg.isEmpty() || fg == packageName || fg == "com.android.systemui" ||
             fg in SETTINGS_PACKAGES || ExcludedApps.isScanExcluded(this, fg) ||
             isPermissionOrInstallerPackage(fg) || isCameraAppPackage(fg)) return
         screenshotInFlight = true
@@ -407,14 +436,20 @@ class BlockAccessibilityService : AccessibilityService() {
                             return
                         }
                         classifyBusySince = System.currentTimeMillis()
+                        val gen = scanGeneration
                         try {
                             imageExecutor.execute {
                                 try { classifyScreenshot(result, model, fg) }
                                 catch (_: Throwable) { }
                                 finally {
-                                    classifyBusy.set(false)
-                                    lastScanCompletedAt =
-                                        System.currentTimeMillis()
+                                    // A hung task abandoned by the
+                                    // watchdog must not clear the
+                                    // replacement scan's busy flag.
+                                    if (gen == scanGeneration) {
+                                        classifyBusy.set(false)
+                                        lastScanCompletedAt =
+                                            System.currentTimeMillis()
+                                    }
                                 }
                             }
                         } catch (_: Throwable) {
@@ -473,6 +508,28 @@ class BlockAccessibilityService : AccessibilityService() {
             // The old path copied the full-resolution frame
             // here first -- the single most expensive step.
             val score = model.classifyScreen(bitmap) ?: return
+            // 7.5: surface the verifier failure once when the
+            // 3-failure fallback engages, instead of silently
+            // scanning screener-only.
+            if (model.verifierBroken) {
+                val why = model.verifierError ?: "unknown error"
+                if (verifierErrorShown != why) {
+                    verifierErrorShown = why
+                    handler.post {
+                        try {
+                            Toast.makeText(this,
+                                "Second check model failed ($why). " +
+                                    "Image scanning is using the first check only.",
+                                Toast.LENGTH_LONG).show()
+                        } catch (_: Throwable) { }
+                    }
+                }
+            } else {
+                verifierErrorShown = null
+            }
+            // Capture the rule now; later scans overwrite it.
+            val blockRule = model.lastBlockRule
+            val screenerScore = model.lastScreenerScore
             val now = System.currentTimeMillis()
             if (score < NsfwClassifier.BLOCK_THRESHOLD) {
                 imagePositiveStreak = 0
@@ -505,6 +562,16 @@ class BlockAccessibilityService : AccessibilityService() {
                 imagePositivePackage = ""
                 imageFirstPositiveAt = 0L
                 lastImageBlockAt = now
+                // 7.5 diagnostic (debug builds): name the rule that
+                // blocked -- NUDENET(class, score), HENTAI or
+                // FALLBACK -- plus the screener score, so a false
+                // block says which stage fired.
+                val reason = if (BuildConfig.DEBUG && blockRule != null)
+                    "Suspicious image detected ($blockRule, screen " +
+                        String.format("%.2f", screenerScore) + ")"
+                else
+                    "Suspicious image detected (" +
+                        String.format("%.2f", score) + ")"
                 handler.post {
                     try {
                         val label = try {
@@ -512,14 +579,11 @@ class BlockAccessibilityService : AccessibilityService() {
                             packageManager.getApplicationLabel(info).toString()
                         } catch (_: Throwable) { fg }
                         NotificationHelper.showBlockedNotification(
-                            this, label, fg,
-                            reason = "Suspicious image detected (" +
-                                String.format("%.2f", score) + ")")
+                            this, label, fg, reason = reason)
                     } catch (_: Throwable) { }
                     val intent = Intent(this, BlockOverlayActivity::class.java)
                     intent.putExtra(BlockOverlayActivity.EXTRA_BLOCK_REASON,
-                        "Suspicious image detected (" +
-                            String.format("%.2f", score) + ")")
+                        reason)
                     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     startActivity(intent)
                 }

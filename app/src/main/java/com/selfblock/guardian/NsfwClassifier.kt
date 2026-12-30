@@ -49,11 +49,27 @@ class NsfwClassifier(context: Context) {
 
     private var interpreter: Interpreter? = null
     private var verifier: NudityVerifier? = null
-    // 7.3: a verifier that throws at run time must not silently
-    // veto every block (verify() returned 0, score capped below
-    // threshold, explicit images passed). Once it fails, fall
-    // back to the screener alone, like a load failure.
+    // 7.5: one verifier runtime error must not switch scanning
+    // to screener-only -- that is how normal reels blocked at
+    // 0.99/1.00 (a transient failure, or the removed 7.3
+    // override, let the screener decide alone). The verifier is
+    // retried on later scans; only 3 consecutive failures (at
+    // most one counted per scan) engage the screener fallback,
+    // and any success resets the counter and clears the fallback.
     @Volatile var verifierBroken: Boolean = false
+        private set
+    private var verifierFailures = 0
+    private var failureCountedThisScan = false
+
+    /** 7.5 diagnostic: which rule produced a blocking score on
+     *  the last scan -- "NUDENET(class, score)", "HENTAI" or
+     *  "FALLBACK" -- or null when the last scan did not block.
+     *  Shown in the block notification on debug builds. */
+    @Volatile var lastBlockRule: String? = null
+        private set
+
+    /** Best screener tile score on the last scan (diagnostic). */
+    @Volatile var lastScreenerScore: Float = 0f
         private set
 
     /** Why the verifier failed to load, for a user-visible toast. */
@@ -155,6 +171,8 @@ class NsfwClassifier(context: Context) {
             if (isMostlyBlack(scaledFrame)) {
                 lastScanWasNewFrame = true
                 lastScanInstantConfirmed = false
+                lastBlockRule = null
+                lastScreenerScore = 0f
                 return 0f
             }
 
@@ -174,18 +192,22 @@ class NsfwClassifier(context: Context) {
             }
             lastScanWasNewFrame = true
             lastScanInstantConfirmed = false
+            failureCountedThisScan = false
 
             var best: Float? = null
-            var secondBest = 0f
             var failed = false
             var maxHentai = 0f
             var explicit = 0f
+            var explicitClass = -1
             val side = minOf(w, h)
             if (side < 64) {
                 best = classify(scaledFrame)
                 if (best != null) {
                     maxHentai = lastTileHentai
-                    if (best >= SCREEN_THRESHOLD) explicit = verify(scaledFrame)
+                    if (best >= SCREEN_THRESHOLD) {
+                        explicit = verify(scaledFrame)
+                        explicitClass = verifier?.lastExplicitClass ?: -1
+                    }
                 }
             } else {
                 val long = maxOf(w, h)
@@ -202,13 +224,15 @@ class NsfwClassifier(context: Context) {
                         if (score == null) {
                             failed = true
                         } else {
-                            if (best == null || score > best) {
-                                secondBest = best ?: 0f; best = score
-                            } else if (score > secondBest) secondBest = score
+                            if (best == null || score > best) best = score
                             if (lastTileHentai > maxHentai) maxHentai = lastTileHentai
                             if (score >= SCREEN_THRESHOLD) {
                                 val v = verify(t)
-                                explicit = maxOf(explicit, v)
+                                if (v > explicit) {
+                                    explicit = v
+                                    explicitClass =
+                                        verifier?.lastExplicitClass ?: -1
+                                }
                                 if (BuildConfig.DEBUG) Log.d(TAG, "tile screen=$score nude=$v ms=${(System.nanoTime()-t0)/1000000}")
                             }
                         }
@@ -223,25 +247,29 @@ class NsfwClassifier(context: Context) {
                 }
             }
 
-            // 7.0 decision: the verifier decides. The screener alone
-            // blocks only strongly drawn content, or when the
-            // verifier could not be loaded (old behaviour).
+            // 7.0 decision, tightened in 7.5: the verifier decides.
+            // The screener alone blocks ONLY strongly drawn
+            // content (hentai rule) or when the verifier is
+            // unavailable (never loaded, or 3 consecutive runtime
+            // failures). The 7.3 two-hot-tile screener override
+            // is removed: it blocked normal Instagram reels at
+            // 0.99/1.00 with no exposed part found.
             var effective = best
+            lastScreenerScore = best ?: 0f
+            lastBlockRule = null
             if (effective != null) {
                 if (verifier == null || verifierBroken) {
                     lastScanInstantConfirmed = effective >= HIGH_THRESHOLD
+                    if (effective >= BLOCK_THRESHOLD)
+                        lastBlockRule = "FALLBACK"
                 } else if (explicit >= NudityVerifier.MIN_CONFIDENCE) {
                     effective = maxOf(explicit, BLOCK_THRESHOLD)
                     lastScanInstantConfirmed = explicit >= 0.60f
-                } else if (effective >= 0.95f && secondBest >= 0.60f) {
-                    // 7.3: screener is certain on two tiles but the
-                    // body-part detector sees no exposed part
-                    // (covered/posed explicit scene, measured
-                    // screener 0.99-1.0 with verifier <0.35 on the
-                    // user's missed frames). Block on the screener.
-                    lastScanInstantConfirmed = true
+                    lastBlockRule = "NUDENET($explicitClass, " +
+                        String.format("%.2f", explicit) + ")"
                 } else if (maxHentai >= HENTAI_ONLY_THRESHOLD) {
                     effective = maxOf(maxHentai, BLOCK_THRESHOLD)
+                    lastBlockRule = "HENTAI"
                 } else {
                     effective = minOf(effective, BLOCK_THRESHOLD - 0.01f)
                 }
@@ -316,13 +344,28 @@ class NsfwClassifier(context: Context) {
     }
 
 
-    /** Verifier score for a square image; 0 if it cannot run. */
+    /**
+     * Verifier score for a square image; 0 if it cannot run.
+     * 7.5: a failure is retried on later scans and only 3
+     * consecutive failures (one counted per scan) mark the
+     * verifier broken and engage the screener fallback. Any
+     * success resets the counter and clears the fallback.
+     */
     private fun verify(square: Bitmap): Float = try {
-        verifier?.explicitScore(square) ?: 0f
+        val v = verifier?.explicitScore(square) ?: 0f
+        if (verifier != null) {
+            verifierFailures = 0
+            verifierBroken = false
+        }
+        v
     } catch (e: Throwable) {
         Log.w(TAG, "verify failed: ${e.message}")
-        verifierBroken = true
         verifierError = "run: ${e.javaClass.simpleName}: ${e.message}"
+        if (!failureCountedThisScan) {
+            failureCountedThisScan = true
+            verifierFailures++
+            if (verifierFailures >= 3) verifierBroken = true
+        }
         0f
     }
 
