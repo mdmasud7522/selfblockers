@@ -30,6 +30,14 @@ class AppOpenLockPromptActivity : FragmentActivity() {
          *  and fingerprint, even if the separate App Open Lock
          *  password was never set. */
         const val EXTRA_ACCEPT_MASTER_PIN = "accept_master_pin"
+
+        /** IRON WILL gate (7.8): Back/cancel just returns
+         *  RESULT_CANCELED to the caller instead of going Home,
+         *  so cancelling IRON WILL lands back in the app. */
+        const val EXTRA_CANCEL_RETURNS = "cancel_returns"
+
+        /** Optional prompt title (e.g. "Unlock IRON WILL"). */
+        const val EXTRA_TITLE = "prompt_title"
     }
 
     private var biometricPrompt: BiometricPrompt? = null
@@ -156,7 +164,8 @@ class AppOpenLockPromptActivity : FragmentActivity() {
         biometricPrompt = prompt
         prompt.authenticate(
             BiometricPrompt.PromptInfo.Builder()
-                .setTitle("Unlock Self Controller")
+                .setTitle(intent.getStringExtra(EXTRA_TITLE)
+                    ?: "Unlock Self Controller")
                 .setSubtitle("Use your fingerprint")
                 .setNegativeButtonText(if (hasPin) "Use PIN" else "Cancel")
                 .build()
@@ -178,6 +187,12 @@ class AppOpenLockPromptActivity : FragmentActivity() {
     override fun onBackPressed() {
         if (isFinishing) return
         biometricPrompt?.cancelAuthentication()
+        if (intent.getBooleanExtra(EXTRA_CANCEL_RETURNS, false)) {
+            AppOpenLock.promptShowing = false
+            setResult(Activity.RESULT_CANCELED)
+            finish()
+            return
+        }
         // Inner activity resumes briefly as this finishes; do
         // not relaunch the prompt in a loop. Cleared when the
         // app fully backgrounds, so reopening prompts again.

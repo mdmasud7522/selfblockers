@@ -2,11 +2,15 @@ package com.selfblock.guardian
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.View
 import android.widget.Button
 import android.widget.TextView
+import android.widget.Toast
+import androidx.biometric.BiometricManager
 import kotlin.random.Random
 
 class StreakActivity : Activity() {
@@ -14,6 +18,19 @@ class StreakActivity : Activity() {
     private lateinit var daysText: TextView
     private lateinit var timeText: TextView
     private val handler = Handler(Looper.getMainLooper())
+
+    // IRON WILL lock (7.8, user): a lock icon at the top-right of
+    // this screen sets the lock once; the icon then vanishes and
+    // the lock can never be removed. From then on, every fresh
+    // entry asks fingerprint/PIN first (like Custom Block),
+    // before any streak content is set or shown. Leaving this
+    // screen (Back, Home, Recents, screen off) ends the session;
+    // internal dialogs (History, All Ranks, Reset, Set) do not
+    // pause the activity, so they never re-prompt.
+    private var contentShown = false
+    private var ironUnlocked = false
+    private var ironPromptShowing = false
+    private var rootView: View? = null
 
     companion object {
         // Single source of truth for ranks: card, rank list and progress
@@ -27,6 +44,9 @@ class StreakActivity : Activity() {
             120L to "Major General", 180L to "Lieutenant General",
             365L to "General", 500L to "The Immortal"
         )
+
+        private const val REQ_IRON_LOCK = 7002
+        const val KEY_IRON_LOCK_SET = "iron_will_lock_set"
     }
     private var ticking = true
 
@@ -43,7 +63,101 @@ class StreakActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Lock set: authenticate BEFORE any content is set, so
+        // there is no flash of the streak behind the prompt.
+        // Cancel/Back finishes without showing IRON WILL.
+        if (isIronLockSet()) {
+            launchIronGate()
+        } else {
+            setupContent()
+        }
+    }
+
+    private fun isIronLockSet(): Boolean =
+        getSharedPreferences("guardian_prefs", MODE_PRIVATE)
+            .getBoolean(KEY_IRON_LOCK_SET, false)
+
+    private fun launchIronGate() {
+        if (ironPromptShowing || isFinishing) return
+        // App-wide enforcement prompt already up (e.g. screen-off
+        // expired the app session too): let it finish first; this
+        // gate runs on the next resume, no stacked prompts.
+        if (AppOpenLock.promptShowing) return
+        ironPromptShowing = true
+        // Keep the app-wide enforcement from stacking its own
+        // prompt over this one (same guard Custom Block uses).
+        AppOpenLock.promptShowing = true
+        val intent = Intent(this, AppOpenLockPromptActivity::class.java)
+        intent.putExtra(AppOpenLockPromptActivity.EXTRA_ACCEPT_MASTER_PIN, true)
+        intent.putExtra(AppOpenLockPromptActivity.EXTRA_CANCEL_RETURNS, true)
+        intent.putExtra(AppOpenLockPromptActivity.EXTRA_TITLE, "Unlock IRON WILL")
+        startActivityForResult(intent, REQ_IRON_LOCK)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_IRON_LOCK) {
+            ironPromptShowing = false
+            if (resultCode == Activity.RESULT_OK) {
+                ironUnlocked = true
+                if (!contentShown) {
+                    setupContent()
+                } else {
+                    rootView?.visibility = View.VISIBLE
+                }
+            } else {
+                finish()
+            }
+        }
+    }
+
+    /** True if fingerprint or PIN can actually unlock right now. */
+    private fun hasUsableCredential(): Boolean {
+        val prefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
+        if (Protection.hasPin(this)) return true
+        if (prefs.getString(AppOpenLock.KEY_PIN_HASH, null) != null) return true
+        return BiometricManager.from(this)
+            .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
+            BiometricManager.BIOMETRIC_SUCCESS
+    }
+
+    private fun confirmSetIronLock() {
+        if (isIronLockSet()) return
+        // Never set a lock nobody can open.
+        if (!hasUsableCredential()) {
+            Toast.makeText(
+                this, "Set a PIN or fingerprint first, then lock IRON WILL.",
+                Toast.LENGTH_LONG).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Lock IRON WILL?")
+            .setMessage(
+                "Every time you open IRON WILL after leaving it, " +
+                    "fingerprint or PIN will be asked first.\n\n" +
+                    "Once set, this lock cannot be removed.")
+            .setPositiveButton("Lock it") { _, _ ->
+                getSharedPreferences("guardian_prefs", MODE_PRIVATE)
+                    .edit().putBoolean(KEY_IRON_LOCK_SET, true).apply()
+                // Icon vanishes for good; this session stays open,
+                // leaving the screen starts the lock.
+                findViewById<View>(R.id.ironLockButton).visibility = View.GONE
+                ironUnlocked = true
+                Toast.makeText(this, "IRON WILL locked", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun setupContent() {
+        if (contentShown) return
+        contentShown = true
         setContentView(R.layout.activity_streak)
+        rootView = findViewById(R.id.streakRoot)
+
+        val lockButton = findViewById<View>(R.id.ironLockButton)
+        lockButton.visibility = if (isIronLockSet()) View.GONE else View.VISIBLE
+        lockButton.setOnClickListener { confirmSetIronLock() }
 
         daysText = findViewById(R.id.streakDaysText)
         timeText = findViewById(R.id.streakTimeText)
@@ -116,6 +230,15 @@ class StreakActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // Returned after leaving (Home / Recents / screen off):
+        // session ended in onPause, ask again before showing.
+        if (isIronLockSet() && contentShown && !ironUnlocked &&
+            !ironPromptShowing) {
+            rootView?.visibility = View.INVISIBLE
+            launchIronGate()
+            return
+        }
+        if (!contentShown) return
         ticking = true
         handler.removeCallbacksAndMessages(null)
         tick()
@@ -124,6 +247,16 @@ class StreakActivity : Activity() {
     override fun onPause() {
         super.onPause()
         ticking = false
+        // Leaving ends the IRON WILL session. Internal dialogs
+        // do not pause the activity, and the auth prompt itself
+        // is exempt, so neither re-prompts in a loop. Content is
+        // hidden at once so the Recents card / return shows
+        // nothing before authentication.
+        if (isIronLockSet() && contentShown && !ironPromptShowing &&
+            !isFinishing) {
+            ironUnlocked = false
+            rootView?.visibility = View.INVISIBLE
+        }
     }
 
     /** True once the timer has ever been started (first Start tap,

@@ -1,12 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/streakRoot"
     android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/bg_premium">
     <ScrollView android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="vertical" android:padding="20dp">
-        <TextView android:layout_width="48dp" android:layout_height="42dp" android:text="←" android:textSize="26sp"
-            android:textColor="@color/sc_text_primary" android:gravity="start|center_vertical"
-            android:clickable="true" android:focusable="true" android:onClick="goBack"/>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical">
+            <TextView android:layout_width="48dp" android:layout_height="42dp" android:text="←" android:textSize="26sp"
+                android:textColor="@color/sc_text_primary" android:gravity="start|center_vertical"
+                android:clickable="true" android:focusable="true" android:onClick="goBack"/>
+            <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1"/>
+            <!-- IRON WILL lock setup (7.8, user): top-right lock icon,
+                 visible only until the lock is set; once set it is
+                 GONE forever and the lock cannot be removed. -->
+            <FrameLayout android:id="@+id/ironLockButton" android:layout_width="44dp" android:layout_height="44dp"
+                android:background="@drawable/pill_button" android:clickable="true" android:focusable="true"
+                android:contentDescription="Lock IRON WILL">
+                <ImageView android:layout_width="22dp" android:layout_height="22dp"
+                    android:layout_gravity="center" android:src="@drawable/ic_lock"
+                    android:contentDescription="@null"/>
+            </FrameLayout>
+        </LinearLayout>
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp"
             android:text="IRON WILL" android:textSize="30sp" android:textStyle="bold" android:textColor="@color/sc_text_primary"/>
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp"
