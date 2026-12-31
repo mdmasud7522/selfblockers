@@ -25,7 +25,7 @@ class StreakActivity : Activity() {
             14L to "Sergeant", 21L to "Lieutenant", 30L to "Captain",
             45L to "Major", 60L to "Colonel", 90L to "Brigadier",
             120L to "Major General", 180L to "Lieutenant General",
-            365L to "General"
+            365L to "General", 500L to "The Immortal"
         )
     }
     private var ticking = true
