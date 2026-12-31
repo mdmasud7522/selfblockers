@@ -1,8 +1,10 @@
 package com.selfblock.guardian
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.Toast
@@ -15,7 +17,8 @@ import java.security.MessageDigest
 /**
  * App Lock prompt (2.3): fingerprint FIRST, password as alternative.
  * Opening the lock screen automatically offers fingerprint (once per
- * open). "Try another way" / cancelling drops to the password field.
+ * open). "Use PIN" / cancelling drops to the PIN field with the
+ * keyboard already up, no tap needed to raise it (7.7, user).
  * EITHER ONE alone unlocks; cancelling never re-loops fingerprint,
  * and the fingerprint button stays for manual retry.
  */
@@ -60,7 +63,10 @@ class AppLockPromptActivity : FragmentActivity() {
             BiometricManager.BIOMETRIC_SUCCESS
         if (canUseBiometric) {
             fingerprintButton.visibility = View.VISIBLE
-            fingerprintButton.setOnClickListener { showBiometricPrompt() }
+            fingerprintButton.setOnClickListener {
+                hideKeyboard()
+                showBiometricPrompt()
+            }
         } else {
             fingerprintButton.visibility = View.GONE
         }
@@ -69,10 +75,35 @@ class AppLockPromptActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         BlockAccessibilityService.promptShowing = true
-        if (canUseBiometric && !autoPromptShown && !unlocked) {
+        if (unlocked) return
+        if (canUseBiometric && !autoPromptShown) {
             autoPromptShown = true
             pinInput.post { showBiometricPrompt() }
+        } else if (!canUseBiometric) {
+            // No fingerprint to offer: PIN is the way in, so
+            // focus it and raise the keyboard automatically.
+            showPinKeyboard()
         }
+    }
+
+    /** Focus the PIN field and raise the soft keyboard on its
+     *  own, like the fingerprint offer appears on its own. */
+    private fun showPinKeyboard() {
+        if (unlocked || isFinishing) return
+        pinInput.post {
+            if (unlocked || isFinishing) return@post
+            pinInput.requestFocus()
+            pinInput.setSelection(pinInput.text.length)
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE)
+                as? InputMethodManager
+            imm?.showSoftInput(pinInput, InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+
+    private fun hideKeyboard() {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE)
+            as? InputMethodManager
+        imm?.hideSoftInputFromWindow(pinInput.windowToken, 0)
     }
 
     override fun onPause() {
@@ -98,7 +129,10 @@ class AppLockPromptActivity : FragmentActivity() {
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    if (!unlocked && !isFinishing) pinInput.requestFocus()
+                    // "Use PIN" tap, cancel, or failure: land on
+                    // the PIN field with keyboard already up.
+                    // Never re-loops fingerprint.
+                    showPinKeyboard()
                 }
             }
         )
@@ -107,7 +141,7 @@ class AppLockPromptActivity : FragmentActivity() {
             BiometricPrompt.PromptInfo.Builder()
                 .setTitle("Unlock app")
                 .setSubtitle("Use your fingerprint")
-                .setNegativeButtonText("Try another way")
+                .setNegativeButtonText("Use PIN")
                 .build()
         )
     }
