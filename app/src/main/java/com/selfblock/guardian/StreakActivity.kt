@@ -313,40 +313,157 @@ class StreakActivity : Activity() {
             .show()
     }
 
+    // History screen (UI redesign 7.6): same stored entries, same
+    // parsing as before — only the presentation changed from a plain
+    // text dialog to the card design (gradient background, white glass
+    // cards, stats summary, status/reason chips; no yellow spots).
+    // Past entries have no stored status field: every one ended by a
+    // reset, so the display-only badge is "Streak Broken" for all.
     private fun showHistory() {
         val prefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
         val history = prefs.getString("streak_history", "") ?: ""
-        if (history.isEmpty()) {
-            AlertDialog.Builder(this)
-                .setTitle("History")
-                .setMessage("No resets yet — your current streak is your first.")
-                .setPositiveButton("OK", null)
-                .show()
-            return
-        }
-        val sb = StringBuilder()
-        val fmt = java.text.SimpleDateFormat("d MMM yyyy, HH:mm", java.util.Locale.getDefault())
-        history.split(",").reversed().forEach { entry ->
-            val parts = entry.split(":", limit = 3)
-            if (parts.size >= 2) {
-                val startMs = parts[0].toLongOrNull() ?: return@forEach
-                val endMs = parts[1].toLongOrNull() ?: return@forEach
-                val lengthDays = (endMs - startMs) / 86_400_000L
-                sb.append(fmt.format(java.util.Date(endMs)))
-                sb.append(" — ran $lengthDays day(s)\n")
-                if (parts.size == 3 && parts[2].isNotEmpty()) {
-                    val reason = try {
-                        java.net.URLDecoder.decode(parts[2], "UTF-8")
-                    } catch (_: Exception) { parts[2] }
-                    sb.append("   Reason: $reason\n")
+        val fmt = java.text.SimpleDateFormat(
+            "d MMM yyyy, HH:mm", java.util.Locale.getDefault())
+
+        data class Record(val endMs: Long, val days: Long, val reason: String)
+        val records = mutableListOf<Record>()
+        if (history.isNotEmpty()) {
+            history.split(",").reversed().forEach { entry ->
+                val parts = entry.split(":", limit = 3)
+                if (parts.size >= 2) {
+                    val startMs = parts[0].toLongOrNull() ?: return@forEach
+                    val endMs = parts[1].toLongOrNull() ?: return@forEach
+                    val reason = if (parts.size == 3 && parts[2].isNotEmpty()) {
+                        try {
+                            java.net.URLDecoder.decode(parts[2], "UTF-8")
+                        } catch (_: Exception) { parts[2] }
+                    } else ""
+                    records.add(Record(
+                        endMs, (endMs - startMs) / 86_400_000L, reason))
                 }
             }
         }
-        AlertDialog.Builder(this)
-            .setTitle("History")
-            .setMessage(sb.toString().trim())
-            .setPositiveButton("OK", null)
-            .show()
+
+        // Display-only stats from the same data: total runs counts the
+        // past attempts plus the current one once it has ever started;
+        // best streak is the longest past or current run.
+        val start = prefs.getLong("streak_start", 0L)
+        val currentDays = if (start == 0L) 0L else
+            maxOf(0L, System.currentTimeMillis() - start) / 86_400_000L
+        val totalRuns = records.size + if (everStarted(prefs)) 1 else 0
+        val bestDays = maxOf(currentDays, records.maxOfOrNull { it.days } ?: 0L)
+        fun dayLabel(days: Long) = "$days Day${if (days == 1L) "" else "s"}"
+
+        val root = layoutInflater.inflate(R.layout.dialog_history, null)
+        root.findViewById<TextView>(R.id.historyTotalRuns).text = "$totalRuns"
+        root.findViewById<TextView>(R.id.historyBestStreak).text =
+            dayLabel(bestDays)
+        root.findViewById<TextView>(R.id.historyCurrentAttempt).text =
+            dayLabel(currentDays)
+
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val list = root.findViewById<android.widget.LinearLayout>(
+            R.id.historyList)
+
+        if (records.isEmpty()) {
+            list.addView(TextView(this).apply {
+                text = "No resets yet — your current streak is your first."
+                setTextColor(0xFF64748B.toInt())
+                textSize = 14f
+                gravity = android.view.Gravity.CENTER
+                setBackgroundResource(R.drawable.bg_history_record)
+                setPadding(dp(16), dp(20), dp(16), dp(20))
+            })
+        }
+
+        records.forEachIndexed { index, record ->
+            val card = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                setBackgroundResource(R.drawable.bg_history_record)
+                setPadding(dp(16), dp(16), dp(16), dp(16))
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { if (index > 0) topMargin = dp(14) }
+            }
+
+            // Date row with clock icon.
+            val dateRow = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+            }
+            dateRow.addView(android.widget.ImageView(this).apply {
+                setImageResource(R.drawable.ic_history)
+                setColorFilter(0xFF64748B.toInt())
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    dp(15), dp(15))
+            })
+            dateRow.addView(TextView(this).apply {
+                text = fmt.format(java.util.Date(record.endMs))
+                setTextColor(0xFF64748B.toInt())
+                textSize = 13f
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = dp(6) }
+            })
+            card.addView(dateRow)
+
+            // Big days + status badge row.
+            val daysRow = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(10) }
+            }
+            daysRow.addView(TextView(this).apply {
+                text = dayLabel(record.days)
+                setTextColor(0xFF0F172A.toInt())
+                textSize = 20f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            })
+            daysRow.addView(TextView(this).apply {
+                text = "Streak Broken"
+                setTextColor(0xFFDC2626.toInt())
+                textSize = 12f
+                setBackgroundResource(R.drawable.bg_history_chip_broken)
+                setPadding(dp(10), dp(4), dp(10), dp(4))
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = dp(10) }
+            })
+            card.addView(daysRow)
+
+            // Reason chip (only when a reason was saved).
+            if (record.reason.isNotEmpty()) {
+                card.addView(TextView(this).apply {
+                    text = "Reason: ${record.reason}"
+                    setTextColor(0xFF334155.toInt())
+                    textSize = 13f
+                    setBackgroundResource(R.drawable.bg_history_reason)
+                    setPadding(dp(10), dp(6), dp(10), dp(6))
+                    layoutParams = android.widget.LinearLayout.LayoutParams(
+                        android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                        android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(10) }
+                })
+            }
+            list.addView(card)
+        }
+
+        val dialog = android.app.Dialog(
+            this, android.R.style.Theme_Light_NoTitleBar_Fullscreen)
+        dialog.setContentView(root)
+        dialog.window?.setLayout(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+        root.findViewById<android.view.View>(R.id.historyBackButton)
+            .setOnClickListener { dialog.dismiss() }
+        dialog.show()
     }
 
     fun goBack(view: android.view.View) { finish() }
