@@ -154,7 +154,7 @@ class StreakActivity : Activity() {
             // Very first time only: opening this screen must NOT start
             // the timer. Show red "Start" in the centre, 0 Days /
             // 00:00:00, and an empty wheel until Start is tapped.
-            daysText.text = "0 Days"
+            daysText.text = "0"
             timeText.text = "00:00:00"
             findViewById<StreakRingView>(R.id.streakRing).fraction = 0f
             startButton.visibility = android.view.View.VISIBLE
@@ -169,7 +169,7 @@ class StreakActivity : Activity() {
         val minutes = (elapsed / 60_000L) % 60
         val seconds = (elapsed / 1000L) % 60
 
-        daysText.text = "$days Days"
+        daysText.text = "$days"
         // Red wheel = progress through the current 24-hour cycle
         // counted from the streak start moment: at Start it is 0
         // (nothing red visible), it grows minute by minute, fills
@@ -288,29 +288,139 @@ class StreakActivity : Activity() {
         handler.removeCallbacksAndMessages(null); tick()
     }
 
+    // All Ranks screen (UI redesign 7.6): same RANKS thresholds and
+    // same current-rank rule as before — only the presentation changed
+    // from a plain text dialog to the card design (soft white glass,
+    // current-rank card with progress, highlighted current row, lock
+    // icons on locked ranks; no yellow/amber spots). Percent and
+    // days-left are display-only, computed from the existing streak.
     private fun showRank() {
         val prefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
         val start = prefs.getLong("streak_start", 0L)
         val days = if (start == 0L) 0L
             else maxOf(0L, System.currentTimeMillis() - start) / 86_400_000L
         val current = RANKS.last { days >= it.first }
-        val sb = StringBuilder()
-        sb.append("Your streak: $days day(s)\n\n")
-        for ((required, name) in RANKS) {
-            val marker = if (name == current.second) "▶ " else "   "
-            val suffix = when {
-                name == current.second -> "  ← you are here"
-                days >= required -> "  ✓"
-                else -> ""
-            }
-            sb.append("$marker$name — reach $required day" +
-                (if (required == 1L) "" else "s") + suffix + "\n")
+        val next = RANKS.firstOrNull { days < it.first }
+
+        val root = layoutInflater.inflate(R.layout.dialog_ranks, null)
+        root.findViewById<TextView>(R.id.ranksStreakSubtitle).text =
+            "Your streak: $days day(s)"
+        root.findViewById<TextView>(R.id.ranksCurrentName).text = current.second
+        val progressText = root.findViewById<TextView>(R.id.ranksProgressText)
+        val progressBar =
+            root.findViewById<android.widget.ProgressBar>(R.id.ranksProgressBar)
+        val nextText = root.findViewById<TextView>(R.id.ranksNextText)
+        if (next == null) {
+            progressText.text = "100% / Highest rank reached"
+            progressBar.progress = 100
+            nextText.text = "You are at the top rank"
+        } else {
+            val span = (next.first - current.first).coerceAtLeast(1L)
+            val pct = (((days - current.first) * 100) / span)
+                .toInt().coerceIn(0, 100)
+            val daysLeft = next.first - days
+            progressText.text = "$pct% / Reach ${next.first} days to level up"
+            progressBar.progress = pct
+            nextText.text = "Next: ${next.second} (Reach ${next.first} days" +
+                " • $daysLeft day${if (daysLeft == 1L) "" else "s"} left) →"
         }
-        AlertDialog.Builder(this)
-            .setTitle("🏅 All Ranks")
-            .setMessage(sb.toString().trim())
-            .setPositiveButton("OK", null)
-            .show()
+
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val list = root.findViewById<android.widget.LinearLayout>(R.id.ranksList)
+
+        RANKS.forEachIndexed { index, (required, name) ->
+            val isCurrent = name == current.second
+            val unlocked = days >= required
+            val row = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setBackgroundResource(
+                    if (isCurrent) R.drawable.bg_rank_row_current
+                    else R.drawable.bg_history_record)
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { if (index > 0) topMargin = dp(12) }
+            }
+
+            row.addView(android.widget.ImageView(this).apply {
+                setImageResource(when {
+                    isCurrent -> R.drawable.ic_badge
+                    unlocked -> R.drawable.ic_medal
+                    else -> R.drawable.ic_lock
+                })
+                setBackgroundResource(when {
+                    isCurrent -> R.drawable.bg_rank_chip_blue
+                    unlocked -> R.drawable.bg_rank_chip_green
+                    else -> R.drawable.bg_rank_chip_gray
+                })
+                setColorFilter(when {
+                    isCurrent -> 0xFFFFFFFF.toInt()
+                    unlocked -> 0xFF059669.toInt()
+                    else -> 0xFF94A3B8.toInt()
+                })
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    dp(48), dp(48))
+            })
+
+            val texts = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                    1f).apply { marginStart = dp(14) }
+            }
+            texts.addView(TextView(this).apply {
+                text = name
+                setTextColor(
+                    if (unlocked || isCurrent) 0xFF0F172A.toInt()
+                    else 0xFF475569.toInt())
+                textSize = 17f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            })
+            texts.addView(TextView(this).apply {
+                text = "Reach $required day${if (required == 1L) "" else "s"}"
+                setTextColor(0xFF64748B.toInt())
+                textSize = 13f
+            })
+            row.addView(texts)
+
+            when {
+                isCurrent -> row.addView(TextView(this).apply {
+                    text = "🏅 You are here"
+                    setTextColor(0xFFFFFFFF.toInt())
+                    textSize = 12f
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    setBackgroundResource(R.drawable.bg_rank_pill_here)
+                    setPadding(dp(12), dp(6), dp(12), dp(6))
+                })
+                unlocked -> row.addView(TextView(this).apply {
+                    text = "✓"
+                    setTextColor(0xFF059669.toInt())
+                    textSize = 18f
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                })
+                else -> row.addView(android.widget.ImageView(this).apply {
+                    setImageResource(R.drawable.ic_lock)
+                    setColorFilter(0xFF94A3B8.toInt())
+                    layoutParams = android.widget.LinearLayout.LayoutParams(
+                        dp(20), dp(20))
+                })
+            }
+            list.addView(row)
+        }
+
+        val dialog = android.app.Dialog(
+            this, android.R.style.Theme_Light_NoTitleBar_Fullscreen)
+        dialog.setContentView(root)
+        dialog.window?.setLayout(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+        root.findViewById<android.view.View>(R.id.ranksBackButton)
+            .setOnClickListener { dialog.dismiss() }
+        dialog.show()
     }
 
     // History screen (UI redesign 7.6): same stored entries, same
