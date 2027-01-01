@@ -76,7 +76,6 @@ class SelfControllerApp : Application() {
             is MainActivity,
             is AppOpenLockPromptActivity,
             is PinUnlockActivity,
-            is ChangePinActivity,
             is BlockOverlayActivity,
             is AppLockPromptActivity -> return
         }

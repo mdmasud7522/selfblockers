@@ -1,34 +1,56 @@
 package com.selfblock.guardian
 
+import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
+import android.text.InputType
+import android.view.View
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageButton
 import android.widget.TextView
-import androidx.biometric.BiometricManager
-import androidx.biometric.BiometricPrompt
-import androidx.core.content.ContextCompat
-import androidx.fragment.app.FragmentActivity
+import android.widget.Toast
 import java.security.MessageDigest
 
-class PinUnlockActivity : FragmentActivity() {
+/**
+ * PIN page: unlock / turn off protection, and change the main
+ * setup PIN on this same page. Verification here is by PIN
+ * ONLY -- no fingerprint anywhere in this flow. The current PIN
+ * is mandatory: the new-PIN field only appears after the
+ * current PIN typed above verifies, and leaving the page
+ * resets back to the start state.
+ */
+class PinUnlockActivity : Activity() {
 
-    private var biometricPrompt: BiometricPrompt? = null
+    private lateinit var pinInput: EditText
+    private lateinit var newPinInput: EditText
+    private lateinit var newPinRow: View
+    private lateinit var unlockButton: Button
+    private lateinit var changePinButton: Button
+    private lateinit var applyChangeButton: Button
+    private lateinit var error: TextView
+
+    // True only between a correct current PIN and the change
+    // being saved (or the page being left, which resets it).
+    private var currentPinVerified = false
+    private var newPinVisible = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_pin_unlock)
 
-        val pinInput = findViewById<EditText>(R.id.pinInput)
-        val error = findViewById<TextView>(R.id.pinError)
+        pinInput = findViewById(R.id.pinInput)
+        newPinInput = findViewById(R.id.newPinInput)
+        newPinRow = findViewById(R.id.newPinRow)
+        unlockButton = findViewById(R.id.unlockButton)
+        changePinButton = findViewById(R.id.changePinButton)
+        applyChangeButton = findViewById(R.id.applyChangePinButton)
+        error = findViewById(R.id.pinError)
 
-        // 6.0 verify gate (user): tapping Change PIN must FIRST
-        // verify -- fingerprint once if available, otherwise the
-        // current PIN typed in the field above. Only a successful
-        // verify opens the Change PIN page; wrong PIN / cancel
-        // opens nothing. The one-time flag is consumed by
-        // ChangePinActivity, so direct entry is impossible.
-        findViewById<Button>(R.id.changePinButton).setOnClickListener {
+        showStartState()
+
+        changePinButton.setOnClickListener {
             val prefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
             val stored = prefs.getString("pin_hash", null)
             if (stored == null) {
@@ -37,22 +59,65 @@ class PinUnlockActivity : FragmentActivity() {
             }
             val entered = pinInput.text.toString()
             when {
-                entered.isNotEmpty() && hash(entered) == stored ->
-                    openChangePin()
-                entered.isNotEmpty() -> {
-                    error.text = "Wrong PIN. Change PIN not opened."
-                    pinInput.text.clear()
-                }
-                canUseBiometric() -> showBiometricVerify(pinInput, error)
-                else -> {
+                entered.isEmpty() -> {
                     error.text =
                         "Enter your current PIN above, then tap Change PIN."
-                    pinInput.requestFocus()
+                    focusWithKeyboard(pinInput)
+                }
+                hash(entered) == stored -> {
+                    currentPinVerified = true
+                    pinInput.text.clear()
+                    error.text = ""
+                    showNewPinState()
+                }
+                else -> {
+                    error.text = "Wrong PIN."
+                    pinInput.text.clear()
+                    focusWithKeyboard(pinInput)
                 }
             }
         }
 
-        findViewById<Button>(R.id.unlockButton).setOnClickListener {
+        findViewById<ImageButton>(R.id.newPinEyeButton).setOnClickListener {
+            newPinVisible = !newPinVisible
+            val selection = newPinInput.selectionEnd
+            newPinInput.inputType = if (newPinVisible) {
+                InputType.TYPE_CLASS_NUMBER or
+                    InputType.TYPE_NUMBER_VARIATION_NORMAL
+            } else {
+                InputType.TYPE_CLASS_NUMBER or
+                    InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            }
+            if (selection >= 0) newPinInput.setSelection(selection)
+            focusWithKeyboard(newPinInput)
+        }
+
+        applyChangeButton.setOnClickListener {
+            // No bypass: without a verified current PIN in this
+            // visit, nothing can be saved.
+            if (!currentPinVerified) {
+                showStartState()
+                return@setOnClickListener
+            }
+            val prefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
+            val stored = prefs.getString("pin_hash", null)
+            val n = newPinInput.text.toString()
+            when {
+                stored == null -> {
+                    showStartState()
+                    error.text = "No PIN has been set up yet."
+                }
+                n.length < 4 ->
+                    error.text = "Use at least 4 digits for the new PIN."
+                else -> {
+                    prefs.edit().putString("pin_hash", hash(n)).apply()
+                    Toast.makeText(this, "PIN changed", Toast.LENGTH_SHORT).show()
+                    showStartState()
+                }
+            }
+        }
+
+        unlockButton.setOnClickListener {
             val entered = pinInput.text.toString()
             val prefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
             val stored = prefs.getString("pin_hash", null)
@@ -68,15 +133,13 @@ class PinUnlockActivity : FragmentActivity() {
                 // remembered. Only the armed flag goes off, so
                 // guards/scanning pause and tiles toggle freely;
                 // 'Turn protection on' resumes with no new PIN.
-                // Before, this deleted the PIN, deactivated admin
-                // and cleared scanning, forcing full re-setup.
                 DeviceOwnerHelper.unlockUninstall(this)
                 Protection.setArmed(this, false)
                 BlockAccessibilityService.instance?.refreshImageScanning()
                 ImageScanning.setRunning(this, false)
-                android.widget.Toast.makeText(this,
+                Toast.makeText(this,
                     "Protection is OFF. Your PIN is kept -- tap 'Turn protection on' to resume.",
-                    android.widget.Toast.LENGTH_LONG).show()
+                    Toast.LENGTH_LONG).show()
                 startActivity(Intent(this, MainActivity::class.java))
                 finish()
             } else {
@@ -85,54 +148,44 @@ class PinUnlockActivity : FragmentActivity() {
         }
     }
 
-    private fun canUseBiometric(): Boolean =
-        BiometricManager.from(this).canAuthenticate(
-            BiometricManager.Authenticators.BIOMETRIC_WEAK
-        ) == BiometricManager.BIOMETRIC_SUCCESS
-
-    private fun showBiometricVerify(pinInput: EditText, error: TextView) {
-        val prompt = BiometricPrompt(
-            this,
-            ContextCompat.getMainExecutor(this),
-            object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(
-                    result: BiometricPrompt.AuthenticationResult
-                ) {
-                    openChangePin()
-                }
-
-                override fun onAuthenticationError(
-                    errorCode: Int, errString: CharSequence
-                ) {
-                    // Cancel / failure: page stays closed, PIN
-                    // route remains in the field above.
-                    if (!isFinishing) {
-                        error.text =
-                            "Verify with fingerprint, or enter current PIN " +
-                                "above and tap Change PIN."
-                        pinInput.requestFocus()
-                    }
-                }
-            }
-        )
-        biometricPrompt = prompt
-        prompt.authenticate(
-            BiometricPrompt.PromptInfo.Builder()
-                .setTitle("Verify to change PIN")
-                .setSubtitle("Use your fingerprint")
-                .setNegativeButtonText("Use PIN")
-                .build()
-        )
+    override fun onPause() {
+        super.onPause()
+        // Leaving the page (Back, Home, screen off, another app)
+        // resets to the start state: the verified flag and any
+        // typed new PIN never survive leaving.
+        if (::pinInput.isInitialized) showStartState()
     }
 
-    private fun openChangePin() {
-        Protection.changePinVerifiedOnce = true
-        startActivity(Intent(this, ChangePinActivity::class.java))
+    private fun showStartState() {
+        currentPinVerified = false
+        newPinVisible = false
+        pinInput.text.clear()
+        newPinInput.text.clear()
+        error.text = ""
+        newPinInput.inputType = InputType.TYPE_CLASS_NUMBER or
+            InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        pinInput.visibility = View.VISIBLE
+        unlockButton.visibility = View.VISIBLE
+        changePinButton.visibility = View.VISIBLE
+        newPinRow.visibility = View.GONE
+        applyChangeButton.visibility = View.GONE
     }
 
-    override fun onDestroy() {
-        biometricPrompt?.cancelAuthentication()
-        super.onDestroy()
+    private fun showNewPinState() {
+        pinInput.visibility = View.GONE
+        unlockButton.visibility = View.GONE
+        changePinButton.visibility = View.GONE
+        newPinRow.visibility = View.VISIBLE
+        applyChangeButton.visibility = View.VISIBLE
+        focusWithKeyboard(newPinInput)
+    }
+
+    private fun focusWithKeyboard(field: EditText) {
+        field.requestFocus()
+        field.post {
+            val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
+        }
     }
 
     private fun hash(input: String): String {

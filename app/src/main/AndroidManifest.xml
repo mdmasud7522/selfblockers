@@ -35,10 +35,6 @@
             android:exported="false" />
 
         <activity
-            android:name=".ChangePinActivity"
-            android:exported="false" />
-
-        <activity
             android:name=".StreakActivity"
             android:exported="false" />
 
