@@ -611,6 +611,62 @@ class BlockAccessibilityService : AccessibilityService() {
         }
     }
 
+    // 9.3 debug: metadata for the segment that blocked, keyed by
+    // segment text. No message text is stored in the log itself.
+    private val segmentMeta = mutableMapOf<String, String>()
+
+    private fun nodeMeta(node: AccessibilityNodeInfo, fullLen: Int,
+                         visibleLen: Int, source: String): String {
+        val b = Rect(); node.getBoundsInScreen(b)
+        val dm = resources.displayMetrics
+        val charLoc = try {
+            node.extras?.containsKey(
+                AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY)
+        } catch (_: Throwable) { null }
+        return "src=$source class=${node.className}" +
+            " viewId=${node.viewIdResourceName}" +
+            " bounds=[${b.left},${b.top},${b.right},${b.bottom}]" +
+            " display=${dm.widthPixels}x${dm.heightPixels}" +
+            " visibleArea=[0,0,${dm.widthPixels},${dm.heightPixels}]" +
+            " fullLen=$fullLen visibleLen=$visibleLen" +
+            " visibleToUser=${node.isVisibleToUser}" +
+            " editable=${node.isEditable} focused=${node.isFocused}" +
+            " clippedTop=${b.top < 0} clippedBottom=${b.bottom > dm.heightPixels}" +
+            " fullyOnScreen=${b.top >= 0 && b.bottom <= dm.heightPixels}" +
+            " charLocExtra=$charLoc"
+    }
+
+    private fun rememberMeta(segment: String, meta: String) {
+        if (!BuildConfig.DEBUG) return
+        if (segmentMeta.size > 500) segmentMeta.clear()
+        segmentMeta[segment.length.toString() + ":" + segment.hashCode()] = meta
+    }
+
+    /** 9.3 debug-only keyword block log. No full message text:
+     *  only term, its index in the scanned segment, lengths and
+     *  node geometry, so a partly-hidden long message (Telegram)
+     *  can be diagnosed before the Step 2 visibility fix. */
+    private fun appendKeywordLog(packageName: String, term: String,
+                                 segment: String?, typed: Boolean) {
+        if (!BuildConfig.DEBUG) return
+        try {
+            val seg = segment ?: ""
+            val idx = seg.lowercase().indexOf(term.lowercase())
+            val entry = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+                .format(Date()) +
+                " | v${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE})" +
+                " | KEYWORD app=$packageName term=$term idx=$idx" +
+                " segmentLen=${seg.length} typed=$typed" +
+                " | " + (segmentMeta[seg.length.toString() + ":" + seg.hashCode()] ?: "src=unknown")
+            val prefs = getSharedPreferences("scan_log_prefs", MODE_PRIVATE)
+            val old = prefs.getString("keyword_entries", "") ?: ""
+            val lines = (if (old.isEmpty()) emptyList()
+                else old.split("\n")) + entry
+            prefs.edit().putString("keyword_entries",
+                lines.takeLast(50).joinToString("\n")).apply()
+        } catch (_: Throwable) { }
+    }
+
     /** 7.9 scan log: one text line per image block, last 50
      *  kept, in its own prefs file so Help can copy it later.
      *  Scores are the triggering tile's own (see
@@ -875,7 +931,14 @@ class BlockAccessibilityService : AccessibilityService() {
         val immediateSegments = mutableListOf<Pair<String, Boolean>>()
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
             event.text?.forEach { t ->
-                if (t.isNotBlank()) immediateSegments.add(t.toString() to true)
+                if (t.isNotBlank()) {
+                    immediateSegments.add(t.toString() to true)
+                    rememberMeta(t.toString(),
+                        "src=eventText class=${event.className} bounds=none" +
+                        " display=${resources.displayMetrics.widthPixels}x" +
+                        "${resources.displayMetrics.heightPixels}" +
+                        " fullLen=${t.length} visibleLen=${t.length}")
+                }
             }
         }
         val source = try { event.source } catch (_: Exception) { null }
@@ -884,7 +947,11 @@ class BlockAccessibilityService : AccessibilityService() {
                 if (!source.isPassword && source.isEditable &&
                     isOnScreen(source)) {
                     source.text?.let {
-                        if (it.isNotBlank()) immediateSegments.add(it.toString() to false)
+                        if (it.isNotBlank()) {
+                            immediateSegments.add(it.toString() to false)
+                            rememberMeta(it.toString(),
+                                nodeMeta(source, it.length, it.length, "immediateSource"))
+                        }
                     }
                 }
             } catch (_: Exception) {
@@ -957,6 +1024,7 @@ class BlockAccessibilityService : AccessibilityService() {
 
     /** Visible text segments of the foreground app's active window. */
     private fun collectVisibleSegments(packageName: String): List<Pair<String, Boolean>> {
+        segmentMeta.clear()
         val segments = mutableListOf<Pair<String, Boolean>>()
         val counter = intArrayOf(0)
         val roots = mutableListOf<AccessibilityNodeInfo>()
@@ -1349,6 +1417,8 @@ class BlockAccessibilityService : AccessibilityService() {
                         val visible = visiblePortion(n, txt.toString())
                         if (visible.isNotBlank()) {
                             out.add(visible to isDraftPreviewText(visible))
+                            rememberMeta(visible,
+                                nodeMeta(n, txt.length, visible.length, "collectText"))
                         }
                     }
                 }
@@ -1441,7 +1511,11 @@ class BlockAccessibilityService : AccessibilityService() {
                     viewId.contains("input")
                 if (priority && !n.isPassword && isOnScreen(n)) {
                     n.text?.let {
-                        if (it.isNotBlank()) out.add(it.toString() to false)
+                        if (it.isNotBlank()) {
+                            out.add(it.toString() to false)
+                            rememberMeta(it.toString(),
+                                nodeMeta(n, it.length, it.length, "collectPriorityText"))
+                        }
                     }
                 }
                 for (i in 0 until n.childCount) {
@@ -1549,6 +1623,7 @@ class BlockAccessibilityService : AccessibilityService() {
             }
         }
         if (word.isNotEmpty()) {
+            appendKeywordLog(packageName, suspiciousWord ?: word, snippet, typed)
             lastKeywordBlockWord = word
             lastKeywordBlockPackage = packageName
             lastKeywordBlockAt = now

@@ -92,10 +92,19 @@ class HelpActivity : Activity() {
             copyScanLog.visibility = View.GONE
         } else {
             copyScanLog.setOnClickListener {
-                val entries = getSharedPreferences("scan_log_prefs", MODE_PRIVATE)
-                    .getString("entries", "") ?: ""
-                val count = if (entries.isEmpty()) 0
-                    else entries.split("\n").size
+                val prefs = getSharedPreferences("scan_log_prefs", MODE_PRIVATE)
+                val imageEntries = prefs.getString("entries", "") ?: ""
+                val keywordEntries = prefs.getString("keyword_entries", "") ?: ""
+                val entries = listOf(
+                    if (imageEntries.isEmpty()) "" else
+                        "--- image blocks ---\n" + imageEntries,
+                    if (keywordEntries.isEmpty()) "" else
+                        "--- keyword blocks ---\n" + keywordEntries)
+                    .filter { it.isNotEmpty() }.joinToString("\n")
+                val count = (if (imageEntries.isEmpty()) 0
+                    else imageEntries.split("\n").size) +
+                    (if (keywordEntries.isEmpty()) 0
+                    else keywordEntries.split("\n").size)
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE)
                     as ClipboardManager
                 clipboard.setPrimaryClip(ClipData.newPlainText(
