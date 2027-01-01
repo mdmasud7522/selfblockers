@@ -128,8 +128,8 @@ android {
         applicationId = "com.selfblock.guardian"
         minSdk = 26
         targetSdk = 34
-        versionCode = 76
-        versionName = "8.5"
+        versionCode = 77
+        versionName = "8.6"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
     buildFeatures { buildConfig = true }
