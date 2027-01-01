@@ -9,6 +9,8 @@ import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.graphics.Rect
+import android.graphics.RectF
+import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.graphics.Bitmap
@@ -616,7 +618,8 @@ class BlockAccessibilityService : AccessibilityService() {
     private val segmentMeta = mutableMapOf<String, String>()
 
     private fun nodeMeta(node: AccessibilityNodeInfo, fullLen: Int,
-                         visibleLen: Int, source: String): String {
+                         visibleLen: Int, source: String,
+                         area: Rect? = null): String {
         val b = Rect(); node.getBoundsInScreen(b)
         val dm = resources.displayMetrics
         val charLoc = try {
@@ -627,7 +630,9 @@ class BlockAccessibilityService : AccessibilityService() {
             " viewId=${node.viewIdResourceName}" +
             " bounds=[${b.left},${b.top},${b.right},${b.bottom}]" +
             " display=${dm.widthPixels}x${dm.heightPixels}" +
-            " visibleArea=[0,0,${dm.widthPixels},${dm.heightPixels}]" +
+            " visibleArea=" + (if (area != null)
+                "[${area.left},${area.top},${area.right},${area.bottom}]"
+                else "[0,0,${dm.widthPixels},${dm.heightPixels}]") +
             " fullLen=$fullLen visibleLen=$visibleLen" +
             " visibleToUser=${node.isVisibleToUser}" +
             " editable=${node.isEditable} focused=${node.isFocused}" +
@@ -1028,10 +1033,17 @@ class BlockAccessibilityService : AccessibilityService() {
         val segments = mutableListOf<Pair<String, Boolean>>()
         val counter = intArrayOf(0)
         val roots = mutableListOf<AccessibilityNodeInfo>()
+        val rootAreas = mutableListOf<Rect>()
+        var keyboardTop = Int.MAX_VALUE
         try {
             val wins = try { windows } catch (_: Exception) { null }
             if (!wins.isNullOrEmpty()) {
                 for (w in wins) {
+                    if (w.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
+                        val kb = Rect(); w.getBoundsInScreen(kb)
+                        if (kb.top > 0) keyboardTop = minOf(keyboardTop, kb.top)
+                        continue
+                    }
                     // Only the active/focused APPLICATION window of
                     // the foreground package. Keyboard, shade, PiP,
                     // split-screen other app, system windows and
@@ -1042,20 +1054,25 @@ class BlockAccessibilityService : AccessibilityService() {
                     if (root.packageName?.toString() != packageName) {
                         root.recycle(); continue
                     }
-                    roots.add(root)
+                    val wb = Rect(); w.getBoundsInScreen(wb)
+                    roots.add(root); rootAreas.add(wb)
                 }
             }
             if (roots.isEmpty()) {
                 val active = rootInActiveWindow
                 if (active != null &&
                     active.packageName?.toString() == packageName) {
-                    roots.add(active)
+                    val ab = Rect(); active.getBoundsInScreen(ab)
+                    roots.add(active); rootAreas.add(ab)
                 } else {
                     active?.recycle()
                 }
             }
-            for (root in roots) collectPriorityText(root, segments, counter)
-            for (root in roots) collectText(root, segments, counter)
+            for ((i, root) in roots.withIndex()) {
+                val area = visibleArea(root, rootAreas[i], keyboardTop)
+                collectPriorityText(root, segments, counter, area)
+                collectText(root, segments, counter, 0, area)
+            }
         } catch (_: Exception) {
         } finally {
             for (r in roots) try { r.recycle() } catch (_: Exception) { }
@@ -1080,6 +1097,231 @@ class BlockAccessibilityService : AccessibilityService() {
         if (bounds.width() <= 0 || bounds.height() <= 0) return false
         val dm = resources.displayMetrics
         return Rect.intersects(bounds, Rect(0, 0, dm.widthPixels, dm.heightPixels))
+    }
+
+
+    /**
+     * 9.4: the area the user can actually see text in: the app
+     * window minus status/navigation bars (system dimens, not
+     * hardcoded pixels), the keyboard window, and the app's own
+     * top app bar / bottom input bar detected in the node tree.
+     * Text behind any of those is NOT visible and must not block
+     * (Telegram long message scrolled up behind the top bar).
+     */
+    private fun visibleArea(root: AccessibilityNodeInfo,
+                            windowBounds: Rect, keyboardTop: Int): Rect {
+        val dm = resources.displayMetrics
+        val area = Rect(windowBounds)
+        if (area.width() <= 0 || area.height() <= 0)
+            area.set(0, 0, dm.widthPixels, dm.heightPixels)
+        fun dimen(name: String): Int {
+            val id = resources.getIdentifier(name, "dimen", "android")
+            return if (id > 0) resources.getDimensionPixelSize(id) else 0
+        }
+        area.top = maxOf(area.top, dimen("status_bar_height"))
+        val navH = dimen("navigation_bar_height")
+        if (navH > 0 && area.bottom > dm.heightPixels - navH)
+            area.bottom = dm.heightPixels - navH
+        if (keyboardTop != Int.MAX_VALUE)
+            area.bottom = minOf(area.bottom, keyboardTop)
+        // Detect top app bar / bottom input bar in the tree:
+        // shallow, near-full-width containers at the very top /
+        // bottom. A message bubble never matches: it has no
+        // toolbar class/id and contains no editable field.
+        val density = dm.density
+        val queue = java.util.ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
+        queue.addLast(root to 0)
+        var isRoot = true
+        var visited = 0
+        while (queue.isNotEmpty() && visited < 400) {
+            val (n, d) = queue.removeFirst()
+            visited++
+            try {
+                if (!isRoot) {
+                    val b = Rect(); n.getBoundsInScreen(b)
+                    val cls = n.className?.toString()?.lowercase() ?: ""
+                    val vid = n.viewIdResourceName?.lowercase() ?: ""
+                    val wide = b.width() >= area.width() * 0.85f
+                    val barH = b.height() in (32 * density).toInt()..(150 * density).toInt()
+                    if (wide && barH && b.top <= area.top + 8 * density &&
+                        b.bottom > area.top && b.bottom < area.top + 170 * density &&
+                        (cls.contains("toolbar") || cls.contains("actionbar") ||
+                         cls.contains("appbar") || vid.contains("toolbar") ||
+                         vid.contains("action_bar") || vid.contains("appbar") ||
+                         vid.contains("header"))) {
+                        area.top = b.bottom
+                    }
+                    if (wide && barH && b.bottom >= area.bottom - 8 * density &&
+                        b.top < area.bottom && b.top > area.bottom - 170 * density &&
+                        (vid.contains("input") || vid.contains("compose") ||
+                         vid.contains("chat") || hasEditableDescendant(n))) {
+                        area.bottom = b.top
+                    }
+                }
+                if (d < 4) for (i in 0 until n.childCount) {
+                    val c = try { n.getChild(i) } catch (_: Exception) { null }
+                    if (c != null) queue.addLast(c to d + 1)
+                }
+            } catch (_: Exception) {
+            } finally {
+                if (!isRoot) try { n.recycle() } catch (_: Exception) { }
+                isRoot = false
+            }
+        }
+        if (area.height() <= 0) area.set(0, 0, dm.widthPixels, dm.heightPixels)
+        return area
+    }
+
+    private fun hasEditableDescendant(node: AccessibilityNodeInfo): Boolean {
+        val queue = java.util.ArrayDeque<AccessibilityNodeInfo>()
+        for (i in 0 until node.childCount) {
+            val c = try { node.getChild(i) } catch (_: Exception) { null }
+            if (c != null) queue.addLast(c)
+        }
+        var visited = 0
+        var found = false
+        while (queue.isNotEmpty() && visited < 60) {
+            val n = queue.removeFirst(); visited++
+            try {
+                if (n.isEditable) found = true
+                if (!found) for (i in 0 until n.childCount) {
+                    val c = try { n.getChild(i) } catch (_: Exception) { null }
+                    if (c != null) queue.addLast(c)
+                }
+            } catch (_: Exception) {
+            } finally { try { n.recycle() } catch (_: Exception) { } }
+            if (found) {
+                while (queue.isNotEmpty())
+                    try { queue.removeFirst().recycle() } catch (_: Exception) { }
+                break
+            }
+        }
+        return found
+    }
+
+    /** Rough rendered height of [text] at [widthPx]; used only to
+     *  tell whether a node's text can fit its bounds at all. A
+     *  long Telegram message whose bounds were clipped to the
+     *  visible sliver cannot fit, which is how partly-hidden
+     *  text is recognised even when bounds sit fully on screen. */
+    private fun estimatedTextHeight(text: String, widthPx: Int): Float {
+        val density = resources.displayMetrics.density
+        val widthDp = (widthPx / density).coerceAtLeast(40f)
+        val charsPerLine = maxOf(8f, widthDp / 7.5f)
+        var lines = 0f
+        for (part in text.split("\n"))
+            lines += maxOf(1f, kotlin.math.ceil(part.length / charsPerLine))
+        return lines * 18f * density + 8f * density
+    }
+
+    /** Per-character positions, where the app supports them:
+     *  keep only characters whose rect lies in [area]; hidden
+     *  characters become spaces so words never join across the
+     *  hidden gap. Null when positions are unavailable. */
+    private fun charVisibleText(node: AccessibilityNodeInfo,
+                                text: String, area: Rect): String? {
+        if (Build.VERSION.SDK_INT < 26) return null
+        return try {
+            val args = Bundle()
+            args.putInt(
+                AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_START_INDEX, 0)
+            args.putInt(
+                AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_LENGTH,
+                text.length)
+            if (!node.refreshWithExtraData(
+                    AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY, args))
+                return null
+            val arr = node.extras?.getParcelableArray(
+                AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY)
+                ?: return null
+            if (arr.isEmpty()) return null
+            val sb = StringBuilder(text.length)
+            var anyRect = false
+            for (i in text.indices) {
+                val r = arr.getOrNull(i) as? RectF
+                if (r != null && r.width() > 0 && r.height() > 0) {
+                    anyRect = true
+                    val inside = r.centerX() >= area.left &&
+                        r.centerX() <= area.right &&
+                        r.centerY() >= area.top && r.centerY() <= area.bottom
+                    sb.append(if (inside) text[i] else ' ')
+                } else sb.append(' ')
+            }
+            if (anyRect) sb.toString() else null
+        } catch (_: Throwable) { null }
+    }
+
+    /**
+     * 9.4 core rule: only text the user can actually see right
+     * now. Fully inside [area] and fitting its bounds: whole
+     * text. Outside: nothing. Partly hidden / clipped bounds:
+     * per-character positions if available; otherwise a
+     * conservative proportional slice anchored at the visible
+     * end (touching the top edge means the hidden part is
+     * above, so only the bottom slice can be showing, and
+     * vice versa). Bounds clipped to exactly the whole area
+     * with text that cannot fit: offset unknowable, scan
+     * nothing rather than unseen text.
+     */
+    private fun visibleTextInArea(node: AccessibilityNodeInfo,
+                                  text: String, area: Rect): String {
+        val b = Rect(); node.getBoundsInScreen(b)
+        if (b.width() <= 0 || b.height() <= 0) return ""
+        val inter = Rect(b)
+        if (!inter.intersect(area)) return ""
+        val density = resources.displayMetrics.density
+        val fits = estimatedTextHeight(text, b.width()) <=
+            b.height() + 18f * density
+        val fullyInside = b.left >= area.left && b.right <= area.right &&
+            b.top >= area.top && b.bottom <= area.bottom
+        if (fullyInside && fits) return text
+        charVisibleText(node, text, area)?.let { return it }
+        val eps = (2 * density).toInt().coerceAtLeast(1)
+        val hiddenTop = b.top <= area.top + eps
+        val hiddenBottom = b.bottom >= area.bottom - eps
+        if (hiddenTop && hiddenBottom &&
+            b.top >= area.top - eps && b.bottom <= area.bottom + eps && !fits)
+            return ""
+        // Geometry-known tall node extending past the area:
+        // slice by where the area cuts the node, shrunk a little.
+        if ((b.top < area.top - eps || b.bottom > area.bottom + eps) &&
+            b.height() > area.height()) {
+            val topFrac = ((area.top - b.top).toFloat() / b.height())
+                .coerceIn(0f, 1f)
+            val bottomFrac = ((area.bottom - b.top).toFloat() / b.height())
+                .coerceIn(0f, 1f)
+            return sliceText(text, topFrac, bottomFrac)
+        }
+        val estH = estimatedTextHeight(text, b.width())
+        if (estH <= 0f) return ""
+        val frac = (inter.height() / estH).coerceIn(0f, 1f) * 0.9f
+        if (frac <= 0f) return ""
+        return when {
+            hiddenTop && !hiddenBottom -> sliceText(text, 1f - frac, 1f)
+            hiddenBottom && !hiddenTop -> sliceText(text, 0f, frac)
+            hiddenTop && hiddenBottom -> ""
+            else -> sliceText(text, 0f, frac)
+        }
+    }
+
+    /** Conservative slice of [text] between two fractions,
+     *  line-based for multi-line text. */
+    private fun sliceText(text: String, fromFrac: Float, toFrac: Float): String {
+        if (toFrac <= fromFrac) return ""
+        val lines = text.split("\n")
+        if (lines.size >= 3) {
+            val start = (fromFrac * lines.size).toInt()
+                .coerceIn(0, lines.size - 1)
+            val end = kotlin.math.ceil(toFrac * lines.size).toInt()
+                .coerceIn(start, lines.size)
+            if (end <= start) return ""
+            return lines.subList(start, end).joinToString("\n")
+        }
+        val start = (fromFrac * text.length).toInt()
+            .coerceIn(0, text.length)
+        val end = kotlin.math.ceil(toFrac * text.length).toInt()
+            .coerceIn(start, text.length)
+        return if (end > start) text.substring(start, end) else ""
     }
 
     private val draftMarkers = listOf("draft:", "ড্রাফ্ট:", "খসড়া:")
@@ -1385,7 +1627,8 @@ class BlockAccessibilityService : AccessibilityService() {
      * node budget -- depth-first with a 700 cap missed Instagram search.
      */
     private fun collectText(node: AccessibilityNodeInfo?, out: MutableList<Pair<String, Boolean>>,
-                            counter: IntArray, depth: Int = 0) {
+                            counter: IntArray, depth: Int = 0,
+                            area: Rect? = null) {
         if (node == null) return
         val queue = java.util.ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
         // Children obtained from getChild are ours to recycle; the root
@@ -1408,6 +1651,16 @@ class BlockAccessibilityService : AccessibilityService() {
                 if (!n.isPassword && isOnScreen(n)) {
                     val txt = n.text
                     if (!txt.isNullOrBlank()) {
+                        if (area != null && !n.isEditable) {
+                            // 9.4 keyword path: only text actually
+                            // visible inside the computed area.
+                            val vis = visibleTextInArea(n, txt.toString(), area)
+                            if (vis.isNotBlank()) {
+                                out.add(vis to isDraftPreviewText(vis))
+                                rememberMeta(vis, nodeMeta(
+                                    n, txt.length, vis.length, "collectText", area))
+                            }
+                        } else {
                         // Judge ONLY the portion of this node that
                         // is actually on screen. A long Telegram
                         // message bubble taller than the screen
@@ -1420,6 +1673,7 @@ class BlockAccessibilityService : AccessibilityService() {
                             rememberMeta(visible,
                                 nodeMeta(n, txt.length, visible.length, "collectText"))
                         }
+                        }
                     }
                 }
                 // Chat-list draft previews (5.2): Telegram draws
@@ -1431,7 +1685,11 @@ class BlockAccessibilityService : AccessibilityService() {
                 // onward, and only for a node whose bounds are on
                 // screen; other contentDescriptions (hidden
                 // labels) stay unscanned, as before.
-                if (!n.isPassword && boundsOnScreen(n)) {
+                if (!n.isPassword && boundsOnScreen(n) &&
+                    (area == null || run {
+                        val db = Rect(); n.getBoundsInScreen(db)
+                        Rect.intersects(db, area)
+                    })) {
                     draftPreviewSegment(n)?.let { out.add(it to true) }
                 }
                 if (d <= 60) {
@@ -1489,7 +1747,7 @@ class BlockAccessibilityService : AccessibilityService() {
      * wherever they sit in the tree.
      */
     private fun collectPriorityText(node: AccessibilityNodeInfo?, out: MutableList<Pair<String, Boolean>>,
-                                    counter: IntArray) {
+                                    counter: IntArray, area: Rect? = null) {
         if (node == null) return
         val queue = java.util.ArrayDeque<AccessibilityNodeInfo>()
         queue.addLast(node)
@@ -1512,9 +1770,19 @@ class BlockAccessibilityService : AccessibilityService() {
                 if (priority && !n.isPassword && isOnScreen(n)) {
                     n.text?.let {
                         if (it.isNotBlank()) {
-                            out.add(it.toString() to false)
-                            rememberMeta(it.toString(),
-                                nodeMeta(n, it.length, it.length, "collectPriorityText"))
+                            // Editable/search text the user typed or
+                            // sees in the box: whole text, as before.
+                            // Non-editable priority nodes go through
+                            // the same visibility rule as collectText.
+                            val seg = if (area != null && !n.isEditable)
+                                visibleTextInArea(n, it.toString(), area)
+                            else it.toString()
+                            if (seg.isNotBlank()) {
+                                out.add(seg to false)
+                                rememberMeta(seg, nodeMeta(
+                                    n, it.length, seg.length,
+                                    "collectPriorityText", area))
+                            }
                         }
                     }
                 }
