@@ -72,6 +72,25 @@ class NsfwClassifier(context: Context) {
     @Volatile var lastScreenerScore: Float = 0f
         private set
 
+    /** 7.9 scan-log diagnostic: the tile that actually
+     *  triggered the last blocking decision, with THAT tile's
+     *  own GantMan scores ([drawings, hentai, neutral, porn,
+     *  sexy]) and its NudeNet result (null score = verifier did
+     *  not run or failed on that tile). Null when the last scan
+     *  did not block. A cached-frame return keeps the original
+     *  decision, so a persistence-confirmed block logs the tile
+     *  and scores that first fired. */
+    class BlockDecisionInfo(
+        val tile: String,
+        val scores: FloatArray,
+        val screenScore: Float,
+        val nudeClass: Int,
+        val nudeScore: Float?
+    )
+
+    @Volatile var lastBlockDecision: BlockDecisionInfo? = null
+        private set
+
     /** Why the verifier failed to load, for a user-visible toast. */
     var verifierError: String? = null
         private set
@@ -95,6 +114,8 @@ class NsfwClassifier(context: Context) {
     private var lastHeight = 0
     private var lastScore: Float? = null
     private var lastTileHentai = 0f
+    // All five GantMan scores of the tile runModel last scored.
+    private val lastTileScores = FloatArray(5)
     /** 5.9: false when classifyScreen returned the cached score
      *  for an unchanged frame. The service must not count the
      *  same frame twice toward the 2-consecutive rule. */
@@ -172,6 +193,7 @@ class NsfwClassifier(context: Context) {
                 lastScanWasNewFrame = true
                 lastScanInstantConfirmed = false
                 lastBlockRule = null
+                lastBlockDecision = null
                 lastScreenerScore = 0f
                 return 0f
             }
@@ -199,15 +221,34 @@ class NsfwClassifier(context: Context) {
             var maxHentai = 0f
             var explicit = 0f
             var explicitClass = -1
+            // 7.9 scan log: remember which tile produced each
+            // candidate value, with that tile's own scores, so a
+            // block logs the triggering tile -- never another
+            // tile's numbers.
+            var bestTile: BlockDecisionInfo? = null
+            var hentaiTile: BlockDecisionInfo? = null
+            var explicitTile: BlockDecisionInfo? = null
             val side = minOf(w, h)
             if (side < 64) {
                 best = classify(scaledFrame)
                 if (best != null) {
                     maxHentai = lastTileHentai
+                    var nudeScore: Float? = null
+                    var nudeClass = -1
                     if (best >= SCREEN_THRESHOLD) {
-                        explicit = verify(scaledFrame)
-                        explicitClass = verifier?.lastExplicitClass ?: -1
+                        nudeScore = verify(scaledFrame)
+                        if (nudeScore != null) {
+                            explicit = nudeScore
+                            nudeClass = verifier?.lastExplicitClass ?: -1
+                            explicitClass = nudeClass
+                        }
                     }
+                    val record = BlockDecisionInfo(
+                        "full", lastTileScores.copyOf(), best,
+                        nudeClass, nudeScore)
+                    bestTile = record
+                    hentaiTile = record
+                    if (explicit > 0f) explicitTile = record
                 }
             } else {
                 val long = maxOf(w, h)
@@ -215,6 +256,14 @@ class NsfwClassifier(context: Context) {
                 for (start in starts) {
                     val x = if (w >= h) start else 0
                     val y = if (w >= h) 0 else start
+                    val tileName = when {
+                        w >= h && start == 0 -> "left(x=0)"
+                        w >= h && start == long - side -> "right(x=$start)"
+                        w >= h -> "center(x=$start)"
+                        start == 0 -> "top(y=0)"
+                        start == long - side -> "bottom(y=$start)"
+                        else -> "center(y=$start)"
+                    }
                     var tile: Bitmap? = null
                     try {
                         val t = Bitmap.createBitmap(scaledFrame, x, y, side, side)
@@ -224,16 +273,31 @@ class NsfwClassifier(context: Context) {
                         if (score == null) {
                             failed = true
                         } else {
-                            if (best == null || score > best) best = score
-                            if (lastTileHentai > maxHentai) maxHentai = lastTileHentai
+                            val tileScores = lastTileScores.copyOf()
+                            var nudeScore: Float? = null
+                            var nudeClass = -1
                             if (score >= SCREEN_THRESHOLD) {
-                                val v = verify(t)
-                                if (v > explicit) {
-                                    explicit = v
-                                    explicitClass =
+                                nudeScore = verify(t)
+                                if (nudeScore != null)
+                                    nudeClass =
                                         verifier?.lastExplicitClass ?: -1
-                                }
-                                if (BuildConfig.DEBUG) Log.d(TAG, "tile screen=$score nude=$v ms=${(System.nanoTime()-t0)/1000000}")
+                                if (BuildConfig.DEBUG) Log.d(TAG, "tile $tileName screen=$score nude=$nudeScore ms=${(System.nanoTime()-t0)/1000000}")
+                            }
+                            val record = BlockDecisionInfo(
+                                tileName, tileScores, score,
+                                nudeClass, nudeScore)
+                            if (best == null || score > best) {
+                                best = score
+                                bestTile = record
+                            }
+                            if (lastTileHentai > maxHentai) {
+                                maxHentai = lastTileHentai
+                                hentaiTile = record
+                            }
+                            if (nudeScore != null && nudeScore > explicit) {
+                                explicit = nudeScore
+                                explicitClass = nudeClass
+                                explicitTile = record
                             }
                         }
                     } catch (e: Throwable) {
@@ -257,19 +321,24 @@ class NsfwClassifier(context: Context) {
             var effective = best
             lastScreenerScore = best ?: 0f
             lastBlockRule = null
+            lastBlockDecision = null
             if (effective != null) {
                 if (verifier == null || verifierBroken) {
                     lastScanInstantConfirmed = effective >= HIGH_THRESHOLD
-                    if (effective >= BLOCK_THRESHOLD)
+                    if (effective >= BLOCK_THRESHOLD) {
                         lastBlockRule = "FALLBACK"
+                        lastBlockDecision = bestTile
+                    }
                 } else if (explicit >= NudityVerifier.MIN_CONFIDENCE) {
                     effective = maxOf(explicit, BLOCK_THRESHOLD)
                     lastScanInstantConfirmed = explicit >= 0.60f
                     lastBlockRule = "NUDENET($explicitClass, " +
                         String.format("%.2f", explicit) + ")"
+                    lastBlockDecision = explicitTile
                 } else if (maxHentai >= HENTAI_ONLY_THRESHOLD) {
                     effective = maxOf(maxHentai, BLOCK_THRESHOLD)
                     lastBlockRule = "HENTAI"
+                    lastBlockDecision = hentaiTile
                 } else {
                     effective = minOf(effective, BLOCK_THRESHOLD - 0.01f)
                 }
@@ -345,15 +414,18 @@ class NsfwClassifier(context: Context) {
 
 
     /**
-     * Verifier score for a square image; 0 if it cannot run.
-     * 7.5: a failure is retried on later scans and only 3
-     * consecutive failures (one counted per scan) mark the
-     * verifier broken and engage the screener fallback. Any
-     * success resets the counter and clears the fallback.
+     * Verifier score for a square image; null when the verifier
+     * is unavailable or its run failed (7.9: callers and the
+     * scan log must tell "ran, found nothing" (0) apart from
+     * "did not run"). 7.5: a failure is retried on later scans
+     * and only 3 consecutive failures (one counted per scan)
+     * mark the verifier broken and engage the screener
+     * fallback. Any success resets the counter and clears the
+     * fallback.
      */
-    private fun verify(square: Bitmap): Float = try {
-        val v = verifier?.explicitScore(square) ?: 0f
-        if (verifier != null) {
+    private fun verify(square: Bitmap): Float? = try {
+        val v = verifier?.explicitScore(square)
+        if (v != null) {
             verifierFailures = 0
             verifierBroken = false
         }
@@ -366,7 +438,7 @@ class NsfwClassifier(context: Context) {
             verifierFailures++
             if (verifierFailures >= 3) verifierBroken = true
         }
-        0f
+        null
     }
 
     private fun isMostlyBlack(bitmap: Bitmap): Boolean {
@@ -410,6 +482,7 @@ class NsfwClassifier(context: Context) {
         inputBuffer.rewind()
         model.run(inputBuffer, output)
         // [drawings, hentai, neutral, porn, sexy]; drawings ignored.
+        output[0].copyInto(lastTileScores)
         lastTileHentai = output[0][1]
         return (output[0][1] + output[0][3] + 0.25f * output[0][4])
             .coerceIn(0f, 1f)

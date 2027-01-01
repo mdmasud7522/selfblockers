@@ -15,6 +15,9 @@ import android.graphics.Bitmap
 import android.os.Build
 import android.view.Display
 import android.widget.Toast
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -507,7 +510,9 @@ class BlockAccessibilityService : AccessibilityService() {
             // classifier, which downscales before copying.
             // The old path copied the full-resolution frame
             // here first -- the single most expensive step.
+            val scanStartNs = System.nanoTime()
             val score = model.classifyScreen(bitmap) ?: return
+            val scanMs = (System.nanoTime() - scanStartNs) / 1_000_000L
             // 7.5: surface the verifier failure once when the
             // 3-failure fallback engages, instead of silently
             // scanning screener-only.
@@ -529,6 +534,7 @@ class BlockAccessibilityService : AccessibilityService() {
             }
             // Capture the rule now; later scans overwrite it.
             val blockRule = model.lastBlockRule
+            val blockDecision = model.lastBlockDecision
             val screenerScore = model.lastScreenerScore
             val now = System.currentTimeMillis()
             if (score < NsfwClassifier.BLOCK_THRESHOLD) {
@@ -572,6 +578,13 @@ class BlockAccessibilityService : AccessibilityService() {
                 else
                     "Suspicious image detected (" +
                         String.format("%.2f", score) + ")"
+                // 7.9 scan log (debug builds): keep the last 50
+                // block decisions as text so a false block can be
+                // diagnosed from the exact rule and scores.
+                if (BuildConfig.DEBUG && blockRule != null &&
+                    blockDecision != null) {
+                    appendScanLog(fg, blockRule, blockDecision, scanMs)
+                }
                 handler.post {
                     try {
                         val label = try {
@@ -596,6 +609,45 @@ class BlockAccessibilityService : AccessibilityService() {
             try { result.hardwareBuffer.close() } catch (_: Throwable) { }
             try { hardware?.recycle() } catch (_: Throwable) { }
         }
+    }
+
+    /** 7.9 scan log: one text line per image block, last 50
+     *  kept, in its own prefs file so Help can copy it later.
+     *  Scores are the triggering tile's own (see
+     *  NsfwClassifier.BlockDecisionInfo). No images, ever. */
+    private fun appendScanLog(
+        fg: String,
+        rule: String,
+        decision: NsfwClassifier.BlockDecisionInfo,
+        scanMs: Long
+    ) {
+        try {
+            val s = decision.scores
+            val nude = if (decision.nudeScore != null)
+                "${decision.nudeClass}:" +
+                    String.format(Locale.US, "%.3f", decision.nudeScore)
+            else "none"
+            val entry = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+                .format(Date()) +
+                " | v${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE})" +
+                " | app=$fg" +
+                " | rule=$rule" +
+                " | tile=${decision.tile}" +
+                String.format(
+                    Locale.US,
+                    " | drawings=%.3f hentai=%.3f neutral=%.3f" +
+                        " porn=%.3f sexy=%.3f screen=%.3f",
+                    s[0], s[1], s[2], s[3], s[4], decision.screenScore) +
+                " | nude=$nude" +
+                " | scan=${scanMs}ms"
+            val prefs = getSharedPreferences("scan_log_prefs", MODE_PRIVATE)
+            val old = prefs.getString("entries", "") ?: ""
+            val lines = (if (old.isEmpty()) emptyList()
+                else old.split("\n")) + entry
+            prefs.edit()
+                .putString("entries", lines.takeLast(50).joinToString("\n"))
+                .apply()
+        } catch (_: Throwable) { }
     }
 
     override fun onServiceConnected() {
