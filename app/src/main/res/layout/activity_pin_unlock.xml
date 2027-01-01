@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Main setup PIN (8.8): premium soft-white glass like App Open
-     Lock / History / All Ranks. No yellow/amber spots or glows.
-     One page: verify old PIN, new-PIN section appears below.
-     PIN only here, no fingerprint anywhere in this flow. -->
+<!-- Main setup PIN (8.9): user-supplied soft glass design,
+     ported to XML. Process unchanged from 8.8: verify old PIN
+     (PIN only, no fingerprint), new-PIN section below. -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bg_history_gradient"
+    android:background="@drawable/bg_pin_gradient"
     android:fillViewport="true">
 
     <LinearLayout
@@ -15,87 +14,124 @@
         android:orientation="vertical"
         android:paddingStart="20dp"
         android:paddingEnd="20dp"
-        android:paddingTop="12dp"
+        android:paddingTop="16dp"
         android:paddingBottom="24dp">
 
+        <ImageButton
+            android:id="@+id/backButton"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/bg_pin_back"
+            android:contentDescription="Back"
+            android:elevation="5dp"
+            android:padding="13dp"
+            android:src="@drawable/ic_pin_back" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="26dp"
+            android:text="Enter unlock PIN"
+            android:textColor="#0A0A0A"
+            android:textSize="30sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Self Controller • Setup"
+            android:textColor="#475569"
+            android:textSize="15sp" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:orientation="vertical">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Enter unlock PIN"
-                android:textColor="#0F172A"
-                android:textSize="24sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="Self Controller • Setup"
-                android:textColor="#64748B"
-                android:textSize="13sp" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:background="@drawable/bg_history_card"
+            android:layout_marginTop="26dp"
+            android:background="@drawable/bg_pin_card"
+            android:elevation="10dp"
             android:orientation="vertical"
-            android:paddingStart="18dp"
-            android:paddingEnd="18dp"
-            android:paddingTop="18dp"
-            android:paddingBottom="18dp">
+            android:padding="20dp">
 
-            <EditText
-                android:id="@+id/pinInput"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="56dp"
-                android:background="@drawable/bg_history_back"
-                android:gravity="center"
-                android:hint="PIN"
-                android:inputType="numberPassword"
-                android:paddingStart="16dp"
-                android:paddingEnd="16dp"
-                android:textColor="#0F172A"
-                android:textColorHint="#94A3B8"
-                android:textSize="16sp" />
+                android:background="@drawable/bg_pin_input"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="18dp"
+                android:paddingEnd="18dp">
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_pin_lock" />
+
+                <EditText
+                    android:id="@+id/pinInput"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:background="@null"
+                    android:gravity="center"
+                    android:hint="PIN"
+                    android:inputType="numberPassword"
+                    android:letterSpacing="0.3"
+                    android:textColor="#0A0A0A"
+                    android:textColorHint="#64748B"
+                    android:textSize="16sp" />
+            </LinearLayout>
 
             <Button
                 android:id="@+id/unlockButton"
                 android:layout_width="match_parent"
                 android:layout_height="56dp"
-                android:layout_marginTop="14dp"
-                android:background="@drawable/bg_history_back"
-                android:backgroundTint="#2563EB"
+                android:layout_marginTop="16dp"
+                android:background="@drawable/bg_pin_button"
+                android:drawableStart="@drawable/ic_pin_lock_open"
+                android:drawablePadding="12dp"
+                android:elevation="4dp"
+                android:gravity="center"
                 android:text="Unlock / Turn off protection"
                 android:textAllCaps="false"
-                android:textColor="#FFFFFF"
-                android:textSize="16sp"
+                android:textColor="#0A0A0A"
+                android:textSize="15sp"
                 android:textStyle="bold" />
 
-            <Button
+            <LinearLayout
                 android:id="@+id/changePinButton"
                 android:layout_width="match_parent"
-                android:layout_height="56dp"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/bg_history_back"
-                android:text="Change PIN"
-                android:textAllCaps="false"
-                android:textColor="#2563EB"
-                android:textSize="16sp"
-                android:textStyle="bold" />
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:orientation="horizontal"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp">
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_pin_key" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:text="Change PIN  &gt;"
+                    android:textColor="#0A0A0A"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/pinError"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
                 android:text=""
                 android:textColor="#DC2626"
                 android:textSize="14sp" />
@@ -104,60 +140,77 @@
                 android:id="@+id/newPinSection"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
                 android:orientation="vertical"
                 android:visibility="gone">
 
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
+                    android:layout_marginTop="8dp"
                     android:background="#E2E8F0" />
 
                 <LinearLayout
                     android:id="@+id/newPinRow"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="18dp"
+                    android:layout_marginTop="16dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
-                    <EditText
-                        android:id="@+id/newPinInput"
+                    <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="56dp"
                         android:layout_weight="1"
-                        android:background="@drawable/bg_history_back"
-                        android:gravity="center"
-                        android:hint="Enter new PIN"
-                        android:inputType="numberPassword"
+                        android:background="@drawable/bg_pin_input"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
                         android:paddingStart="16dp"
-                        android:paddingEnd="16dp"
-                        android:textColor="#0F172A"
-                        android:textColorHint="#94A3B8"
-                        android:textSize="16sp" />
+                        android:paddingEnd="16dp">
+
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_pin_lock" />
+
+                        <EditText
+                            android:id="@+id/newPinInput"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_marginStart="12dp"
+                            android:layout_weight="1"
+                            android:background="@null"
+                            android:gravity="center_vertical"
+                            android:hint="Enter new PIN"
+                            android:inputType="numberPassword"
+                            android:textColor="#0A0A0A"
+                            android:textColorHint="#64748B"
+                            android:textSize="16sp" />
+                    </LinearLayout>
 
                     <ImageButton
                         android:id="@+id/newPinEyeButton"
                         android:layout_width="56dp"
                         android:layout_height="56dp"
-                        android:layout_marginStart="12dp"
-                        android:background="@drawable/bg_history_back"
+                        android:layout_marginStart="10dp"
+                        android:background="@drawable/bg_pin_eye"
                         android:contentDescription="Show or hide new PIN"
-                        android:padding="16dp"
-                        android:src="@android:drawable/ic_menu_view" />
+                        android:padding="17dp"
+                        android:src="@drawable/ic_pin_eye" />
                 </LinearLayout>
 
                 <Button
                     android:id="@+id/applyChangePinButton"
                     android:layout_width="match_parent"
                     android:layout_height="56dp"
-                    android:layout_marginTop="20dp"
-                    android:background="@drawable/bg_history_back"
-                    android:backgroundTint="#2563EB"
+                    android:layout_marginTop="16dp"
+                    android:background="@drawable/bg_pin_button"
+                    android:elevation="5dp"
+                    android:letterSpacing="0.08"
                     android:text="CONFIRM"
                     android:textAllCaps="false"
-                    android:textColor="#FFFFFF"
-                    android:textSize="16sp"
+                    android:textColor="#0A0A0A"
+                    android:textSize="15sp"
                     android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>

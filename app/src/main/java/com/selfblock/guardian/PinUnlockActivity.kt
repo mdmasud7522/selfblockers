@@ -27,7 +27,7 @@ class PinUnlockActivity : Activity() {
     private lateinit var newPinInput: EditText
     private lateinit var newPinSection: View
     private lateinit var unlockButton: Button
-    private lateinit var changePinButton: Button
+    private lateinit var changePinButton: View
     private lateinit var applyChangeButton: Button
     private lateinit var error: TextView
 
@@ -49,6 +49,8 @@ class PinUnlockActivity : Activity() {
         error = findViewById(R.id.pinError)
 
         showStartState()
+
+        findViewById<View>(R.id.backButton).setOnClickListener { finish() }
 
         changePinButton.setOnClickListener {
             val prefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
