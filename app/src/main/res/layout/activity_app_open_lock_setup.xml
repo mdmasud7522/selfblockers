@@ -22,12 +22,12 @@
             android:background="@drawable/card_bg">
             <TextView android:id="@+id/openLockInfoText" android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Choose how to lock this app every time it opens — separate from the setup PIN and the App Lock password. Once set, it CANNOT be changed or reset from inside the app, so choose carefully."
+                android:text="Choose how to lock this app every time it opens. This is separate from the setup PIN and the App Lock password. You can change it later only by entering your current PIN, so keep it safe."
                 android:textColor="@color/premium_text_muted" android:textSize="15sp" android:lineSpacingExtra="4dp" />
             <TextView android:id="@+id/openLockAlreadySetText" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:layout_marginTop="10dp"
                 android:textColor="@color/premium_text" android:textStyle="bold" android:visibility="gone"
-                android:text="🔒 App Open Lock is set. To change it, enter the current PIN and a new PIN below." />
+                android:text="🔒 App Open Lock is already set up. You can change it only by entering your current PIN." />
             <EditText android:id="@+id/openLockCurrentPinInput" android:layout_width="match_parent"
                 android:layout_height="56dp" android:layout_marginTop="10dp" android:inputType="numberPassword"
                 android:hint="Current PIN (to change)" android:visibility="gone" android:paddingStart="16dp" android:paddingEnd="16dp"
