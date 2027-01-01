@@ -240,7 +240,7 @@ class NsfwClassifier(context: Context) {
                     var nudeScore: Float? = null
                     var nudeClass = -1
                     if (best >= SCREEN_THRESHOLD) {
-                        nudeScore = verify(scaledFrame)
+                        nudeScore = verify(scaledFrame, "full")
                         if (nudeScore != null) {
                             explicit = nudeScore
                             nudeClass = verifier?.lastExplicitClass ?: -1
@@ -260,13 +260,21 @@ class NsfwClassifier(context: Context) {
                 for (start in starts) {
                     val x = if (w >= h) start else 0
                     val y = if (w >= h) 0 else start
+                    // Position by offset, not by which start value
+                    // matched first: a square frame's only tile is
+                    // the full frame, and the center tile stays
+                    // center even when its offset is 0. The
+                    // verifier's class-3 edge threshold and the
+                    // scan log both rely on this naming.
                     val tileName = when {
+                        long == side -> "full"
+                        start == (long - side) / 2 ->
+                            if (w >= h) "center(x=$start)"
+                            else "center(y=$start)"
                         w >= h && start == 0 -> "left(x=0)"
-                        w >= h && start == long - side -> "right(x=$start)"
-                        w >= h -> "center(x=$start)"
+                        w >= h -> "right(x=$start)"
                         start == 0 -> "top(y=0)"
-                        start == long - side -> "bottom(y=$start)"
-                        else -> "center(y=$start)"
+                        else -> "bottom(y=$start)"
                     }
                     var tile: Bitmap? = null
                     try {
@@ -281,7 +289,7 @@ class NsfwClassifier(context: Context) {
                             var nudeScore: Float? = null
                             var nudeClass = -1
                             if (score >= SCREEN_THRESHOLD) {
-                                nudeScore = verify(t)
+                                nudeScore = verify(t, tileName)
                                 if (nudeScore != null)
                                     nudeClass =
                                         verifier?.lastExplicitClass ?: -1
@@ -433,8 +441,8 @@ class NsfwClassifier(context: Context) {
      * fallback. Any success resets the counter and clears the
      * fallback.
      */
-    private fun verify(square: Bitmap): Float? = try {
-        val v = verifier?.explicitScore(square)
+    private fun verify(square: Bitmap, tilePosition: String): Float? = try {
+        val v = verifier?.explicitScore(square, tilePosition)
         if (v != null) {
             verifierFailures = 0
             verifierBroken = false

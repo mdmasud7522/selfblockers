@@ -30,13 +30,23 @@ class NudityVerifier(context: Context) {
         // Class 14 (MALE_GENITALIA_EXPOSED) falsely fires on normal
         // face close-ups (seen up to 0.61), so it alone needs 0.70.
         private const val MALE_GENITALIA_MIN = 0.70f
+        // Class 3 (FEMALE_BREAST_EXPOSED) falsely fired at
+        // 0.63-0.70 on a clothed face close-up in a non-center
+        // (bottom) tile, so off-center it alone needs 0.75.
+        // Center and full-frame tiles keep 0.35.
+        private const val BREAST_EDGE_MIN = 0.75f
         // NudeNet label indices that count as explicit:
         // 2 buttocks, 3 female breast, 4 female genitalia,
         // 6 anus, 14 male genitalia (all EXPOSED).
         private val EXPLICIT = intArrayOf(2, 3, 4, 6, 14)
 
-        private fun thresholdFor(cls: Int): Float =
-            if (cls == 14) MALE_GENITALIA_MIN else MIN_CONFIDENCE
+        private fun thresholdFor(cls: Int, tilePosition: String): Float =
+            when {
+                cls == 14 -> MALE_GENITALIA_MIN
+                cls == 3 && !tilePosition.startsWith("center") &&
+                    tilePosition != "full" -> BREAST_EDGE_MIN
+                else -> MIN_CONFIDENCE
+            }
     }
 
     /** Class index behind the last explicitScore() result, or
@@ -64,10 +74,14 @@ class NudityVerifier(context: Context) {
     /**
      * Highest confidence of any explicit class that clears its own
      * per-class threshold, 0..1; 0 when none does. Filtering here
-     * (not in the caller) means a class-14 score below 0.70 can
-     * never reach NsfwClassifier's MIN_CONFIDENCE checks and block.
+     * (not in the caller) means a class-14 score below 0.70, or a
+     * class-3 score below 0.75 on a non-center tile, can never
+     * reach NsfwClassifier's MIN_CONFIDENCE checks and block --
+     * and a rejected score does not stop the caller checking the
+     * remaining tiles. tilePosition uses the scan-log tile names:
+     * top/center/bottom, left/center/right, or full.
      */
-    fun explicitScore(square: Bitmap): Float {
+    fun explicitScore(square: Bitmap, tilePosition: String = "full"): Float {
         // Draw into a software SIZE x SIZE canvas (tiles are square).
         val input = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
         try {
@@ -102,7 +116,7 @@ class NudityVerifier(context: Context) {
                 var best = 0f
                 var bestClass = -1
                 for (c in EXPLICIT) {
-                    val threshold = thresholdFor(c)
+                    val threshold = thresholdFor(c, tilePosition)
                     for (v in out[4 + c]) {
                         if (v >= threshold && v > best) {
                             best = v
