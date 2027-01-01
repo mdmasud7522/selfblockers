@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.widget.Button
@@ -36,7 +38,8 @@ class HelpActivity : Activity() {
 
             "Excluded Apps\n\n" +
             "A fixed list of banking, mobile-financial and crypto apps that Self Controller never " +
-            "scans or blocks, so your money apps are never affected by mistake. This list cannot " +
+            "scans, so your money apps are never scanned by mistake. They can still be locked or " +
+            "blocked if you choose. This list cannot " +
             "be changed from inside the app.\n\n" +
 
             "Block Apps\n\n" +
@@ -55,18 +58,32 @@ class HelpActivity : Activity() {
             "appear here, and you can tap one to remove it. Typing something that's already " +
             "blocked (by the built-in list or your own list) shows \"Already blocked\".\n\n" +
 
-            "Blocked 3 times in a row\n\n" +
-            "If a blocked app is attempted 3 times in a row, it is automatically hard-blocked for " +
-            "1 hour, no matter what triggered the original block (keyword match or an active " +
-            "timer).\n\n" +
-
             "Notifications\n\n" +
             "A short notification appears every time something is blocked, so you always know the " +
             "protection is active.\n\n" +
 
-            "Contact Developer / Privacy Policy\n\n" +
-            "Reach the developer, or read the full privacy policy, from the buttons on the main " +
-            "screen."
+            "Help & Support / Privacy Policy\n\n" +
+            "Reach the developer using the Support icons below, or read the full privacy policy " +
+            "from the Privacy Policy button on the main screen."
+
+        // Support actions.
+        findViewById<View>(R.id.whatsappButton).setOnClickListener {
+            openUrl("https://wa.me/8801788378552")
+        }
+        findViewById<View>(R.id.facebookButton).setOnClickListener {
+            openUrl("https://www.facebook.com/share/1CXVRDSuLd/")
+        }
+        findViewById<View>(R.id.telegramButton).setOnClickListener {
+            openUrl("https://t.me/xyz_j")
+        }
+        findViewById<View>(R.id.emailButton).setOnClickListener {
+            try {
+                val intent = Intent(Intent.ACTION_SENDTO)
+                intent.data = Uri.parse("mailto:mdmasudshakh75@gmail.com")
+                startActivity(intent)
+            } catch (_: Exception) {
+            }
+        }
 
         // 7.9 scan log (debug builds): copy the last 50 image
         // block decisions so a false block can be diagnosed.
@@ -88,6 +105,13 @@ class HelpActivity : Activity() {
                     "Scan log copied ($count entries)",
                     Toast.LENGTH_SHORT).show()
             }
+        }
+    }
+
+    private fun openUrl(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: Exception) {
         }
     }
 

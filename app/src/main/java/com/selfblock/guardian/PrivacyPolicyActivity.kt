@@ -133,7 +133,7 @@ Certain banking, mobile financial service and crypto apps, such as bKash, Nagad,
 
 We do not share your data, because we do not receive it.
 
-The Contact Developer page has buttons for WhatsApp, Facebook, Telegram and email. Tapping one opens another app or website, which follows its own privacy policy. We receive only what you choose to send us, and we use it to reply to you and to improve the app.
+The Help & Support page has buttons for WhatsApp, Facebook, Telegram and email. Tapping one opens another app or website, which follows its own privacy policy. We receive only what you choose to send us, and we use it to reply to you and to improve the app.
 
 
 11. DATA RETENTION AND DELETION
@@ -158,7 +158,7 @@ We may update this policy when features change. The latest version will be shown
 
 15. CONTACT US
 
-If you have a question about privacy, use Contact Developer in the app or email:
+If you have a question about privacy, use Help & Support in the app or email:
 mdmasudshakh75@gmail.com
 """.trim()
     }

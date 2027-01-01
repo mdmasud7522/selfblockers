@@ -51,10 +51,6 @@
             android:exported="false" />
 
         <activity
-            android:name=".ContactDeveloperActivity"
-            android:exported="false" />
-
-        <activity
             android:name=".PrivacyPolicyActivity"
             android:exported="false" />
 

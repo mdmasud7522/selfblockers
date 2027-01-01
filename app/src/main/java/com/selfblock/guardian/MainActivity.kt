@@ -222,10 +222,6 @@ class MainActivity : Activity() {
             startActivity(Intent(this, HelpActivity::class.java))
         }
 
-        findViewById<android.view.View>(R.id.contactDeveloperButton).setOnClickListener {
-            startActivity(Intent(this, ContactDeveloperActivity::class.java))
-        }
-
         findViewById<android.view.View>(R.id.privacyPolicyButton).setOnClickListener {
             startActivity(Intent(this, PrivacyPolicyActivity::class.java))
         }
