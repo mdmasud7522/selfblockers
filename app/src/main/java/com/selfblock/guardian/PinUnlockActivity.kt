@@ -25,7 +25,7 @@ class PinUnlockActivity : Activity() {
 
     private lateinit var pinInput: EditText
     private lateinit var newPinInput: EditText
-    private lateinit var newPinRow: View
+    private lateinit var newPinSection: View
     private lateinit var unlockButton: Button
     private lateinit var changePinButton: Button
     private lateinit var applyChangeButton: Button
@@ -42,7 +42,7 @@ class PinUnlockActivity : Activity() {
 
         pinInput = findViewById(R.id.pinInput)
         newPinInput = findViewById(R.id.newPinInput)
-        newPinRow = findViewById(R.id.newPinRow)
+        newPinSection = findViewById(R.id.newPinSection)
         unlockButton = findViewById(R.id.unlockButton)
         changePinButton = findViewById(R.id.changePinButton)
         applyChangeButton = findViewById(R.id.applyChangePinButton)
@@ -60,6 +60,8 @@ class PinUnlockActivity : Activity() {
             val entered = pinInput.text.toString()
             when {
                 entered.isEmpty() -> {
+                    currentPinVerified = false
+                    newPinSection.visibility = View.GONE
                     error.text =
                         "Enter your current PIN above, then tap Change PIN."
                     focusWithKeyboard(pinInput)
@@ -71,6 +73,8 @@ class PinUnlockActivity : Activity() {
                     showNewPinState()
                 }
                 else -> {
+                    currentPinVerified = false
+                    newPinSection.visibility = View.GONE
                     error.text = "Wrong PIN."
                     pinInput.text.clear()
                     focusWithKeyboard(pinInput)
@@ -167,16 +171,16 @@ class PinUnlockActivity : Activity() {
         pinInput.visibility = View.VISIBLE
         unlockButton.visibility = View.VISIBLE
         changePinButton.visibility = View.VISIBLE
-        newPinRow.visibility = View.GONE
-        applyChangeButton.visibility = View.GONE
+        newPinSection.visibility = View.GONE
     }
 
     private fun showNewPinState() {
-        pinInput.visibility = View.GONE
-        unlockButton.visibility = View.GONE
-        changePinButton.visibility = View.GONE
-        newPinRow.visibility = View.VISIBLE
-        applyChangeButton.visibility = View.VISIBLE
+        // One page, like App Open Lock: the start section stays
+        // and the new-PIN section appears below it.
+        pinInput.visibility = View.VISIBLE
+        unlockButton.visibility = View.VISIBLE
+        changePinButton.visibility = View.VISIBLE
+        newPinSection.visibility = View.VISIBLE
         focusWithKeyboard(newPinInput)
     }
 
