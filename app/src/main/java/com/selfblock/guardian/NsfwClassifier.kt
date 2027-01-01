@@ -60,6 +60,9 @@ class NsfwClassifier(context: Context) {
         private set
     private var verifierFailures = 0
     private var failureCountedThisScan = false
+    // 7.9: a scan where verify() threw must not cache its
+    // frame result; the same frame is retried next scan.
+    private var verifyFailedThisScan = false
 
     /** 7.5 diagnostic: which rule produced a blocking score on
      *  the last scan -- "NUDENET(class, score)", "HENTAI" or
@@ -215,6 +218,7 @@ class NsfwClassifier(context: Context) {
             lastScanWasNewFrame = true
             lastScanInstantConfirmed = false
             failureCountedThisScan = false
+            verifyFailedThisScan = false
 
             var best: Float? = null
             var failed = false
@@ -345,8 +349,14 @@ class NsfwClassifier(context: Context) {
             }
 
             // Cache only complete results, or decisive ones.
+            // 7.9: never cache a frame whose verify() threw --
+            // not even a decisive one. The unchanged frame must
+            // be scanned again so the verifier is retried,
+            // instead of one transient failure silently becoming
+            // a cached pass (or a cached screener-only block).
             val result = effective
-            if (result != null && (!failed || result >= HIGH_THRESHOLD)) {
+            if (result != null && !verifyFailedThisScan &&
+                (!failed || result >= HIGH_THRESHOLD)) {
                 val swap = lastPixels
                 lastPixels = currentPixels
                 currentPixels = swap
@@ -432,6 +442,7 @@ class NsfwClassifier(context: Context) {
         v
     } catch (e: Throwable) {
         Log.w(TAG, "verify failed: ${e.message}")
+        verifyFailedThisScan = true
         verifierError = "run: ${e.javaClass.simpleName}: ${e.message}"
         if (!failureCountedThisScan) {
             failureCountedThisScan = true
