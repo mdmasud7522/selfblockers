@@ -1,8 +1,14 @@
 package com.selfblock.guardian
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.os.Bundle
+import android.view.View
+import android.widget.Button
 import android.widget.TextView
+import android.widget.Toast
 
 class HelpActivity : Activity() {
 
@@ -61,6 +67,28 @@ class HelpActivity : Activity() {
             "Contact Developer / Privacy Policy\n\n" +
             "Reach the developer, or read the full privacy policy, from the buttons on the main " +
             "screen."
+
+        // 7.9 scan log (debug builds): copy the last 50 image
+        // block decisions so a false block can be diagnosed.
+        val copyScanLog = findViewById<Button>(R.id.copyScanLogButton)
+        if (!BuildConfig.DEBUG) {
+            copyScanLog.visibility = View.GONE
+        } else {
+            copyScanLog.setOnClickListener {
+                val entries = getSharedPreferences("scan_log_prefs", MODE_PRIVATE)
+                    .getString("entries", "") ?: ""
+                val count = if (entries.isEmpty()) 0
+                    else entries.split("\n").size
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE)
+                    as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText(
+                    "scan log",
+                    if (entries.isEmpty()) "(no scan log entries)" else entries))
+                Toast.makeText(this,
+                    "Scan log copied ($count entries)",
+                    Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     fun goBack(view: android.view.View) { finish() }
