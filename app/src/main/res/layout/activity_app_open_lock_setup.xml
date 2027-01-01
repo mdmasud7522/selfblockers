@@ -33,7 +33,7 @@
                 android:gravity="center"
                 android:onClick="goBack"
                 android:text="&#8592;"
-                android:textColor="#1E293B"
+                android:textColor="#4B5563"
                 android:textSize="20sp" />
 
             <LinearLayout
@@ -46,7 +46,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="App Open Lock"
-                    android:textColor="#0F172A"
+                    android:textColor="#374151"
                     android:textSize="24sp"
                     android:textStyle="bold" />
 
@@ -88,9 +88,8 @@
                 android:layout_height="wrap_content"
                 android:lineSpacingExtra="4dp"
                 android:text="🔒 App Open Lock is already set up. You can change it only by entering your current PIN."
-                android:textColor="#0F172A"
+                android:textColor="#4B5563"
                 android:textSize="15sp"
-                android:textStyle="bold"
                 android:visibility="gone" />
 
             <!-- Step 1 (already set): verify current PIN, PIN only -->
@@ -106,9 +105,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Verify to Change PIN"
-                    android:textColor="#0F172A"
-                    android:textSize="17sp"
-                    android:textStyle="bold" />
+                    android:textColor="#4B5563"
+                    android:textSize="17sp" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -127,7 +125,7 @@
                         android:inputType="numberPassword"
                         android:paddingStart="16dp"
                         android:paddingEnd="16dp"
-                        android:textColor="#0F172A"
+                        android:textColor="#4B5563"
                         android:textColorHint="#94A3B8"
                         android:textSize="16sp" />
 
@@ -136,15 +134,14 @@
                         android:layout_width="wrap_content"
                         android:layout_height="56dp"
                         android:layout_marginStart="12dp"
-                        android:background="@drawable/bg_history_back"
+                        android:background="@drawable/bg_pin_button"
                         android:minWidth="104dp"
                         android:paddingStart="20dp"
                         android:paddingEnd="20dp"
                         android:text="Verify"
                         android:textAllCaps="false"
-                        android:textColor="#2563EB"
-                        android:textSize="16sp"
-                        android:textStyle="bold" />
+                        android:textColor="#4B5563"
+                        android:textSize="16sp" />
                 </LinearLayout>
             </LinearLayout>
 
@@ -181,7 +178,7 @@
                     android:inputType="numberPassword"
                     android:paddingStart="16dp"
                     android:paddingEnd="16dp"
-                    android:textColor="#0F172A"
+                    android:textColor="#4B5563"
                     android:textColorHint="#94A3B8"
                     android:textSize="16sp" />
 
@@ -190,9 +187,9 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="16dp"
-                    android:buttonTint="#2563EB"
+                    android:buttonTint="#64748B"
                     android:text="Use fingerprint"
-                    android:textColor="#0F172A"
+                    android:textColor="#4B5563"
                     android:textSize="16sp" />
 
                 <Button
@@ -200,13 +197,11 @@
                     android:layout_width="match_parent"
                     android:layout_height="56dp"
                     android:layout_marginTop="20dp"
-                    android:background="@drawable/bg_history_back"
-                    android:backgroundTint="#2563EB"
+                    android:background="@drawable/bg_pin_button"
                     android:text="CONFIRM"
                     android:textAllCaps="false"
-                    android:textColor="#FFFFFF"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
+                    android:textColor="#4B5563"
+                    android:textSize="16sp" />
             </LinearLayout>
 
             <!-- First-time setup -->
@@ -226,7 +221,7 @@
                     android:inputType="numberPassword"
                     android:paddingStart="16dp"
                     android:paddingEnd="16dp"
-                    android:textColor="#0F172A"
+                    android:textColor="#4B5563"
                     android:textColorHint="#94A3B8"
                     android:textSize="16sp" />
 
@@ -240,7 +235,7 @@
                     android:inputType="numberPassword"
                     android:paddingStart="16dp"
                     android:paddingEnd="16dp"
-                    android:textColor="#0F172A"
+                    android:textColor="#4B5563"
                     android:textColorHint="#94A3B8"
                     android:textSize="16sp" />
 
@@ -249,9 +244,9 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="16dp"
-                    android:buttonTint="#2563EB"
+                    android:buttonTint="#64748B"
                     android:text="Use fingerprint"
-                    android:textColor="#0F172A"
+                    android:textColor="#4B5563"
                     android:textSize="16sp" />
 
                 <Button
@@ -259,13 +254,11 @@
                     android:layout_width="match_parent"
                     android:layout_height="56dp"
                     android:layout_marginTop="20dp"
-                    android:background="@drawable/bg_history_back"
-                    android:backgroundTint="#2563EB"
+                    android:background="@drawable/bg_pin_button"
                     android:text="Save"
                     android:textAllCaps="false"
-                    android:textColor="#FFFFFF"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
+                    android:textColor="#4B5563"
+                    android:textSize="16sp" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>
