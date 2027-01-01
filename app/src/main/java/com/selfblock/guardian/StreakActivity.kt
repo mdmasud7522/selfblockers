@@ -421,127 +421,91 @@ class StreakActivity : Activity() {
         handler.removeCallbacksAndMessages(null); tick()
     }
 
-    // All Ranks screen (UI redesign 7.6): same RANKS thresholds and
-    // same current-rank rule as before — only the presentation changed
-    // from a plain text dialog to the card design (soft white glass,
-    // current-rank card with progress, highlighted current row, lock
-    // icons on locked ranks; no yellow/amber spots). Percent and
-    // days-left are display-only, computed from the existing streak.
+    // All Ranks screen (UI redesign 8.1): pure rank list only, per
+    // user. No current-rank card, no status, no streak, no locks --
+    // only which rank takes how many days. Thresholds still come
+    // from the single RANKS list; subtitles are display-only text
+    // from the supplied design, in the same order.
     private fun showRank() {
-        val prefs = getSharedPreferences("guardian_prefs", MODE_PRIVATE)
-        val start = prefs.getLong("streak_start", 0L)
-        val days = if (start == 0L) 0L
-            else maxOf(0L, System.currentTimeMillis() - start) / 86_400_000L
-        val current = RANKS.last { days >= it.first }
-        val next = RANKS.firstOrNull { days < it.first }
+        val subtitles = listOf(
+            "Initial milestone", "Basic level", "Junior level",
+            "Senior non-commissioned", "Commissioned officer",
+            "Company commander", "Field officer", "Regimental officer",
+            "Senior commander", "Division commander",
+            "Corps commander", "Highest military rank",
+            "The final milestone"
+        )
 
         val root = layoutInflater.inflate(R.layout.dialog_ranks, null)
-        root.findViewById<TextView>(R.id.ranksStreakSubtitle).text =
-            "Your streak: $days day(s)"
-        root.findViewById<TextView>(R.id.ranksCurrentName).text = current.second
-        val progressText = root.findViewById<TextView>(R.id.ranksProgressText)
-        val progressBar =
-            root.findViewById<android.widget.ProgressBar>(R.id.ranksProgressBar)
-        val nextText = root.findViewById<TextView>(R.id.ranksNextText)
-        if (next == null) {
-            progressText.text = "100% / Highest rank reached"
-            progressBar.progress = 100
-            nextText.text = "You are at the top rank"
-        } else {
-            val span = (next.first - current.first).coerceAtLeast(1L)
-            val pct = (((days - current.first) * 100) / span)
-                .toInt().coerceIn(0, 100)
-            val daysLeft = next.first - days
-            progressText.text = "$pct% / Reach ${next.first} days to level up"
-            progressBar.progress = pct
-            nextText.text = "Next: ${next.second} (Reach ${next.first} days" +
-                " • $daysLeft day${if (daysLeft == 1L) "" else "s"} left) →"
-        }
-
         val density = resources.displayMetrics.density
         fun dp(value: Int) = (value * density).toInt()
         val list = root.findViewById<android.widget.LinearLayout>(R.id.ranksList)
 
         RANKS.forEachIndexed { index, (required, name) ->
-            val isCurrent = name == current.second
-            val unlocked = days >= required
             val row = android.widget.LinearLayout(this).apply {
                 orientation = android.widget.LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
-                setBackgroundResource(
-                    if (isCurrent) R.drawable.bg_rank_row_current
-                    else R.drawable.bg_history_record)
-                setPadding(dp(16), dp(14), dp(16), dp(14))
+                setBackgroundResource(R.drawable.bg_ranks_row)
+                setPadding(dp(14), dp(13), dp(14), dp(16))
                 layoutParams = android.widget.LinearLayout.LayoutParams(
                     android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
                     android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { if (index > 0) topMargin = dp(12) }
+                ).apply { if (index > 0) topMargin = dp(10) }
             }
 
             row.addView(android.widget.ImageView(this).apply {
-                setImageResource(when {
-                    isCurrent -> R.drawable.ic_badge
-                    unlocked -> R.drawable.ic_medal
-                    else -> R.drawable.ic_lock
-                })
-                setBackgroundResource(when {
-                    isCurrent -> R.drawable.bg_rank_chip_blue
-                    unlocked -> R.drawable.bg_rank_chip_green
-                    else -> R.drawable.bg_rank_chip_gray
-                })
-                setColorFilter(when {
-                    isCurrent -> 0xFFFFFFFF.toInt()
-                    unlocked -> 0xFF059669.toInt()
-                    else -> 0xFF94A3B8.toInt()
-                })
-                setPadding(dp(12), dp(12), dp(12), dp(12))
+                setImageResource(R.drawable.ic_medal)
+                setBackgroundResource(R.drawable.bg_ranks_icon_chip)
+                setColorFilter(0xFF334155.toInt())
+                setPadding(dp(9), dp(9), dp(9), dp(9))
                 layoutParams = android.widget.LinearLayout.LayoutParams(
-                    dp(48), dp(48))
+                    dp(38), dp(38))
             })
 
             val texts = android.widget.LinearLayout(this).apply {
                 orientation = android.widget.LinearLayout.VERTICAL
                 layoutParams = android.widget.LinearLayout.LayoutParams(
                     0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
-                    1f).apply { marginStart = dp(14) }
+                    1f).apply { marginStart = dp(12) }
             }
             texts.addView(TextView(this).apply {
                 text = name
-                setTextColor(
-                    if (unlocked || isCurrent) 0xFF0F172A.toInt()
-                    else 0xFF475569.toInt())
-                textSize = 17f
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTextColor(0xFF0F172A.toInt())
+                textSize = 15.5f
+                typeface = android.graphics.Typeface.create(
+                    "sans-serif-medium", android.graphics.Typeface.NORMAL)
             })
             texts.addView(TextView(this).apply {
-                text = "Reach $required day${if (required == 1L) "" else "s"}"
+                text = subtitles.getOrElse(index) { "" }
                 setTextColor(0xFF64748B.toInt())
-                textSize = 13f
+                textSize = 12.5f
             })
             row.addView(texts)
 
-            when {
-                isCurrent -> row.addView(TextView(this).apply {
-                    text = "🏅 You are here"
-                    setTextColor(0xFFFFFFFF.toInt())
-                    textSize = 12f
-                    setTypeface(typeface, android.graphics.Typeface.BOLD)
-                    setBackgroundResource(R.drawable.bg_rank_pill_here)
-                    setPadding(dp(12), dp(6), dp(12), dp(6))
-                })
-                unlocked -> row.addView(TextView(this).apply {
-                    text = "✓"
-                    setTextColor(0xFF059669.toInt())
-                    textSize = 18f
-                    setTypeface(typeface, android.graphics.Typeface.BOLD)
-                })
-                else -> row.addView(android.widget.ImageView(this).apply {
-                    setImageResource(R.drawable.ic_lock)
-                    setColorFilter(0xFF94A3B8.toInt())
-                    layoutParams = android.widget.LinearLayout.LayoutParams(
-                        dp(20), dp(20))
-                })
+            val pill = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setBackgroundResource(R.drawable.bg_ranks_days_pill)
+                setPadding(dp(10), dp(6), dp(10), dp(6))
             }
+            pill.addView(android.widget.ImageView(this).apply {
+                setImageResource(R.drawable.ic_calendar)
+                setColorFilter(0xFF475569.toInt())
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    dp(13), dp(13))
+            })
+            pill.addView(TextView(this).apply {
+                text = "$required Days"
+                setTextColor(0xFF1E293B.toInt())
+                textSize = 12.5f
+                typeface = android.graphics.Typeface.create(
+                    "sans-serif-medium", android.graphics.Typeface.NORMAL)
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = dp(5) }
+            })
+            row.addView(pill)
             list.addView(row)
         }
 
