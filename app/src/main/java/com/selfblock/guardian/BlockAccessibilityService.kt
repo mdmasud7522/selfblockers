@@ -793,6 +793,27 @@ class BlockAccessibilityService : AccessibilityService() {
             return
         }
 
+        // Permanent Block (8.0): blocked by exact app name, forever,
+        // with no remove route. Checked before the timer and before
+        // the protection-paused return below, so it works even when
+        // protection is off. The only earlier returns are keyboard,
+        // SystemUI/launcher, our own app and Settings -- all exempt
+        // from Permanent Block anyway, so nothing skips this check
+        // for a real foreground app.
+        if (PermanentBlockStore.isBlocked(this, packageName)) {
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            if (!overlayShowing) {
+                overlayShowing = true
+                val intent = Intent(this, BlockOverlayActivity::class.java)
+                intent.putExtra(BlockOverlayActivity.EXTRA_BLOCK_REASON,
+                    "Permanently blocked")
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                startActivity(intent)
+            }
+            return
+        }
+
         // Timer block first, for EVERY app the picker offers, including
         // banking/financial/crypto (1.6): scan-exclusion never exempts
         // an app from Block Timer or App Lock.

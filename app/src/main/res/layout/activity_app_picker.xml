@@ -18,8 +18,39 @@
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="14dp" android:text="Pick an app and set how long to block it. It cannot be opened again until the timer ends."
             android:textColor="@color/premium_text" android:textSize="15sp" android:lineSpacingExtra="3dp" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="18dp" android:orientation="horizontal"
+            android:gravity="center_vertical" android:padding="16dp"
+            android:background="@drawable/card_bg">
+            <FrameLayout android:layout_width="52dp" android:layout_height="52dp"
+                android:background="@drawable/bg_permanent_circle">
+                <ImageView android:layout_width="26dp" android:layout_height="26dp"
+                    android:layout_gravity="center"
+                    android:src="@drawable/ic_lock_red"
+                    android:contentDescription="Permanent Block" />
+            </FrameLayout>
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:layout_marginStart="14dp"
+                android:orientation="vertical">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="Permanent Block" android:textSize="17sp"
+                    android:textStyle="bold" android:textColor="@color/premium_text" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:text="Permanently restrict selected apps from opening."
+                    android:textColor="@color/premium_text_muted" android:textSize="13sp"
+                    android:lineSpacingExtra="2dp" />
+            </LinearLayout>
+            <Button android:id="@+id/permanentBlockConfigure" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:layout_marginStart="10dp"
+                android:paddingStart="18dp" android:paddingEnd="18dp"
+                android:paddingTop="8dp" android:paddingBottom="8dp"
+                android:background="@drawable/pill_button"
+                android:text="Configure" android:textAllCaps="false"
+                android:textColor="@color/premium_text" android:textSize="14sp" />
+        </LinearLayout>
         <EditText android:id="@+id/pickerSearchInput" android:layout_width="match_parent" android:layout_height="56dp"
-            android:layout_marginTop="18dp" android:hint="Search apps" android:inputType="text"
+            android:layout_marginTop="14dp" android:hint="Search apps" android:inputType="text"
             android:singleLine="true" android:drawableStart="@drawable/ic_search" android:drawableEnd="@drawable/ic_sliders"
             android:drawablePadding="10dp" android:paddingStart="18dp" android:paddingEnd="18dp"
             android:textColor="@color/premium_text" android:textColorHint="@color/premium_text_muted"

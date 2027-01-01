@@ -2,6 +2,7 @@ package com.selfblock.guardian
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
@@ -36,6 +37,10 @@ class AppPickerActivity : Activity() {
         val searchInput = findViewById<EditText>(R.id.pickerSearchInput)
         listView = findViewById(R.id.appListView)
 
+        findViewById<Button>(R.id.permanentBlockConfigure).setOnClickListener {
+            startActivity(Intent(this, PermanentBlockActivity::class.java))
+        }
+
         allApps = loadLaunchableApps()
         applyFilter("")
 
@@ -48,7 +53,20 @@ class AppPickerActivity : Activity() {
 
     private var currentQuery: String = ""
 
+    // Packages blocked by Permanent Block (by name or matched
+    // package), refreshed whenever the list is rebuilt.
+    private var permanentBlockedPkgs: Set<String> = emptySet()
+
+    override fun onResume() {
+        super.onResume()
+        if (::listView.isInitialized) {
+            allApps = loadLaunchableApps()
+            applyFilter(currentQuery)
+        }
+    }
+
     private fun isBlocked(pkg: String): Boolean {
+        if (pkg in permanentBlockedPkgs) return true
         val until = BlockTimerStore.getBlockedUntil(prefs, pkg)
         return until == Long.MAX_VALUE || until > System.currentTimeMillis()
     }
@@ -61,6 +79,10 @@ class AppPickerActivity : Activity() {
 
     private fun applyFilter(query: String) {
         currentQuery = query
+        permanentBlockedPkgs = allApps
+            .filter { PermanentBlockStore.isBlocked(this, it.packageName) }
+            .map { it.packageName }
+            .toSet()
         val pm = packageManager
         val filtered = if (query.isBlank()) allApps else allApps.filter {
             pm.getApplicationLabel(it).toString().contains(query, ignoreCase = true)
@@ -87,6 +109,7 @@ class AppPickerActivity : Activity() {
     }
 
     private fun statusFor(pkg: String): String {
+        if (pkg in permanentBlockedPkgs) return "Blocked permanently"
         val until = BlockTimerStore.getBlockedUntil(prefs, pkg)
         val now = System.currentTimeMillis()
         return when {
