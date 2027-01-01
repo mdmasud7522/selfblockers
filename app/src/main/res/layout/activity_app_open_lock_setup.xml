@@ -1,59 +1,272 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent" android:layout_height="match_parent"
-    android:background="@drawable/bg_premium">
-    <ScrollView android:layout_width="match_parent" android:layout_height="match_parent"
-        android:fillViewport="true">
-    <LinearLayout android:layout_width="match_parent"
+<!-- App Open Lock setup/change (8.7): premium soft-white glass like
+     History/All Ranks. No yellow/amber spots or glows. -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_history_gradient"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical" android:padding="22dp">
-        <TextView android:layout_width="48dp" android:layout_height="48dp"
-            android:text="←" android:textSize="24sp" android:textColor="@color/premium_text"
-            android:gravity="start|center_vertical" android:clickable="true" android:focusable="true"
-            android:onClick="goBack" />
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginTop="6dp" android:text="App Open Lock" android:textSize="28sp"
-            android:textStyle="bold" android:textColor="@color/premium_text" />
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginTop="4dp" android:text="Self Controller • Security"
-            android:textColor="@color/premium_text_muted" android:textSize="14sp" />
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:orientation="vertical" android:layout_marginTop="18dp" android:padding="18dp"
-            android:background="@drawable/card_bg">
-            <TextView android:id="@+id/openLockInfoText" android:layout_width="match_parent"
+        android:orientation="vertical"
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="24dp">
+
+        <!-- Top bar: glass back button, title, subtitle -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/bg_history_back"
+                android:clickable="true"
+                android:contentDescription="Back"
+                android:focusable="true"
+                android:gravity="center"
+                android:onClick="goBack"
+                android:text="&#8592;"
+                android:textColor="#1E293B"
+                android:textSize="20sp" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="App Open Lock"
+                    android:textColor="#0F172A"
+                    android:textSize="24sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Self Controller • Security"
+                    android:textColor="#64748B"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Main glass card -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:background="@drawable/bg_history_card"
+            android:orientation="vertical"
+            android:paddingStart="18dp"
+            android:paddingEnd="18dp"
+            android:paddingTop="18dp"
+            android:paddingBottom="18dp">
+
+            <!-- First-time setup info -->
+            <TextView
+                android:id="@+id/openLockInfoText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:lineSpacingExtra="4dp"
                 android:text="Choose how to lock this app every time it opens. This is separate from the setup PIN and the App Lock password. You can change it later only by entering your current PIN, so keep it safe."
-                android:textColor="@color/premium_text_muted" android:textSize="15sp" android:lineSpacingExtra="4dp" />
-            <TextView android:id="@+id/openLockAlreadySetText" android:layout_width="match_parent"
-                android:layout_height="wrap_content" android:layout_marginTop="10dp"
-                android:textColor="@color/premium_text" android:textStyle="bold" android:visibility="gone"
-                android:text="🔒 App Open Lock is already set up. You can change it only by entering your current PIN." />
-            <EditText android:id="@+id/openLockCurrentPinInput" android:layout_width="match_parent"
-                android:layout_height="56dp" android:layout_marginTop="10dp" android:inputType="numberPassword"
-                android:hint="Current PIN (to change)" android:visibility="gone" android:paddingStart="16dp" android:paddingEnd="16dp"
-                android:textColor="@color/premium_text" android:textColorHint="@color/premium_text_muted"
-                android:background="@drawable/input_premium" />
-            <CheckBox android:id="@+id/usePinCheckbox" android:layout_width="match_parent"
-                android:layout_height="wrap_content" android:layout_marginTop="20dp"
-                android:text="Use a 4+ digit PIN" android:textColor="@color/premium_text" android:textSize="16sp" />
-            <EditText android:id="@+id/openLockPinInput" android:layout_width="match_parent"
-                android:layout_height="56dp" android:layout_marginTop="10dp" android:inputType="numberPassword"
-                android:hint="Enter PIN" android:visibility="gone" android:paddingStart="16dp" android:paddingEnd="16dp"
-                android:textColor="@color/premium_text" android:textColorHint="@color/premium_text_muted"
-                android:background="@drawable/input_premium" />
-            <EditText android:id="@+id/openLockConfirmPinInput" android:layout_width="match_parent"
-                android:layout_height="56dp" android:layout_marginTop="10dp" android:inputType="numberPassword"
-                android:hint="Confirm PIN" android:visibility="gone" android:paddingStart="16dp" android:paddingEnd="16dp"
-                android:textColor="@color/premium_text" android:textColorHint="@color/premium_text_muted"
-                android:background="@drawable/input_premium" />
-            <CheckBox android:id="@+id/useFingerprintCheckbox" android:layout_width="match_parent"
-                android:layout_height="wrap_content" android:layout_marginTop="18dp"
-                android:text="Use fingerprint" android:textColor="@color/premium_text" android:textSize="16sp" />
-            <Button android:id="@+id/saveOpenLockButton" android:layout_width="match_parent"
-                android:layout_height="56dp" android:layout_marginTop="22dp" android:text="Save"
-                android:textAllCaps="false" android:textColor="@color/premium_text"
-                android:background="@drawable/button_premium" />
+                android:textColor="#475569"
+                android:textSize="15sp" />
+
+            <!-- Already set up -->
+            <TextView
+                android:id="@+id/openLockAlreadySetText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:lineSpacingExtra="4dp"
+                android:text="🔒 App Open Lock is already set up. You can change it only by entering your current PIN."
+                android:textColor="#0F172A"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
+            <!-- Step 1 (already set): verify current PIN, PIN only -->
+            <LinearLayout
+                android:id="@+id/verifySection"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Verify to Change PIN"
+                    android:textColor="#0F172A"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <EditText
+                        android:id="@+id/openLockCurrentPinInput"
+                        android:layout_width="0dp"
+                        android:layout_height="56dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_history_back"
+                        android:hint="Current PIN"
+                        android:inputType="numberPassword"
+                        android:paddingStart="16dp"
+                        android:paddingEnd="16dp"
+                        android:textColor="#0F172A"
+                        android:textColorHint="#94A3B8"
+                        android:textSize="16sp" />
+
+                    <Button
+                        android:id="@+id/verifyPinButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="56dp"
+                        android:layout_marginStart="12dp"
+                        android:background="@drawable/bg_history_back"
+                        android:minWidth="104dp"
+                        android:paddingStart="20dp"
+                        android:paddingEnd="20dp"
+                        android:text="Verify"
+                        android:textAllCaps="false"
+                        android:textColor="#2563EB"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/openLockErrorText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:textColor="#DC2626"
+                android:textSize="14sp"
+                android:visibility="gone" />
+
+            <!-- Step 2 (already set, after verify): new PIN + fingerprint -->
+            <LinearLayout
+                android:id="@+id/changeSection"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="#E2E8F0" />
+
+                <EditText
+                    android:id="@+id/openLockNewPinInput"
+                    android:layout_width="match_parent"
+                    android:layout_height="56dp"
+                    android:layout_marginTop="18dp"
+                    android:background="@drawable/bg_history_back"
+                    android:hint="Enter New PIN"
+                    android:inputType="numberPassword"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:textColor="#0F172A"
+                    android:textColorHint="#94A3B8"
+                    android:textSize="16sp" />
+
+                <CheckBox
+                    android:id="@+id/useFingerprintCheckbox"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:buttonTint="#2563EB"
+                    android:text="Use fingerprint"
+                    android:textColor="#0F172A"
+                    android:textSize="16sp" />
+
+                <Button
+                    android:id="@+id/confirmChangeButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="56dp"
+                    android:layout_marginTop="20dp"
+                    android:background="@drawable/bg_history_back"
+                    android:backgroundTint="#2563EB"
+                    android:text="CONFIRM"
+                    android:textAllCaps="false"
+                    android:textColor="#FFFFFF"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- First-time setup -->
+            <LinearLayout
+                android:id="@+id/firstSetupSection"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:orientation="vertical">
+
+                <EditText
+                    android:id="@+id/openLockPinInput"
+                    android:layout_width="match_parent"
+                    android:layout_height="56dp"
+                    android:background="@drawable/bg_history_back"
+                    android:hint="Enter PIN"
+                    android:inputType="numberPassword"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:textColor="#0F172A"
+                    android:textColorHint="#94A3B8"
+                    android:textSize="16sp" />
+
+                <EditText
+                    android:id="@+id/openLockConfirmPinInput"
+                    android:layout_width="match_parent"
+                    android:layout_height="56dp"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/bg_history_back"
+                    android:hint="Confirm PIN"
+                    android:inputType="numberPassword"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:textColor="#0F172A"
+                    android:textColorHint="#94A3B8"
+                    android:textSize="16sp" />
+
+                <CheckBox
+                    android:id="@+id/useFingerprintFirstCheckbox"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:buttonTint="#2563EB"
+                    android:text="Use fingerprint"
+                    android:textColor="#0F172A"
+                    android:textSize="16sp" />
+
+                <Button
+                    android:id="@+id/saveOpenLockButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="56dp"
+                    android:layout_marginTop="20dp"
+                    android:background="@drawable/bg_history_back"
+                    android:backgroundTint="#2563EB"
+                    android:text="Save"
+                    android:textAllCaps="false"
+                    android:textColor="#FFFFFF"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
-    </ScrollView>
-</FrameLayout>
+</ScrollView>
