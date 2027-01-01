@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Main setup PIN (8.9): user-supplied soft glass design,
+<!-- Main setup PIN (9.0): user-supplied soft glass design,
      ported to XML. Process unchanged from 8.8: verify old PIN
      (PIN only, no fingerprint), new-PIN section below. -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
@@ -32,7 +32,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="26dp"
             android:text="Enter unlock PIN"
-            android:textColor="#0A0A0A"
+            android:textColor="#374151"
             android:textSize="30sp"
             android:textStyle="bold" />
 
@@ -62,12 +62,6 @@
                 android:paddingStart="18dp"
                 android:paddingEnd="18dp">
 
-                <ImageView
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
-                    android:contentDescription="@null"
-                    android:src="@drawable/ic_pin_lock" />
-
                 <EditText
                     android:id="@+id/pinInput"
                     android:layout_width="0dp"
@@ -78,7 +72,7 @@
                     android:hint="PIN"
                     android:inputType="numberPassword"
                     android:letterSpacing="0.3"
-                    android:textColor="#0A0A0A"
+                    android:textColor="#4B5563"
                     android:textColorHint="#64748B"
                     android:textSize="16sp" />
             </LinearLayout>
@@ -89,15 +83,12 @@
                 android:layout_height="56dp"
                 android:layout_marginTop="16dp"
                 android:background="@drawable/bg_pin_button"
-                android:drawableStart="@drawable/ic_pin_lock_open"
-                android:drawablePadding="12dp"
                 android:elevation="4dp"
                 android:gravity="center"
                 android:text="Unlock / Turn off protection"
                 android:textAllCaps="false"
-                android:textColor="#0A0A0A"
-                android:textSize="15sp"
-                android:textStyle="bold" />
+                android:textColor="#4B5563"
+                android:textSize="15sp" />
 
             <LinearLayout
                 android:id="@+id/changePinButton"
@@ -123,9 +114,8 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="10dp"
                     android:text="Change PIN  &gt;"
-                    android:textColor="#0A0A0A"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
+                    android:textColor="#4B5563"
+                    android:textSize="16sp" />
             </LinearLayout>
 
             <TextView
@@ -167,23 +157,16 @@
                         android:paddingStart="16dp"
                         android:paddingEnd="16dp">
 
-                        <ImageView
-                            android:layout_width="20dp"
-                            android:layout_height="20dp"
-                            android:contentDescription="@null"
-                            android:src="@drawable/ic_pin_lock" />
-
                         <EditText
                             android:id="@+id/newPinInput"
                             android:layout_width="0dp"
                             android:layout_height="match_parent"
-                            android:layout_marginStart="12dp"
                             android:layout_weight="1"
                             android:background="@null"
-                            android:gravity="center_vertical"
+                            android:gravity="center"
                             android:hint="Enter new PIN"
                             android:inputType="numberPassword"
-                            android:textColor="#0A0A0A"
+                            android:textColor="#4B5563"
                             android:textColorHint="#64748B"
                             android:textSize="16sp" />
                     </LinearLayout>
@@ -209,9 +192,8 @@
                     android:letterSpacing="0.08"
                     android:text="CONFIRM"
                     android:textAllCaps="false"
-                    android:textColor="#0A0A0A"
-                    android:textSize="15sp"
-                    android:textStyle="bold" />
+                    android:textColor="#4B5563"
+                    android:textSize="15sp" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>
