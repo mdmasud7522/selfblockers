@@ -88,10 +88,22 @@ class NsfwClassifier(context: Context) {
         val scores: FloatArray,
         val screenScore: Float,
         val nudeClass: Int,
-        val nudeScore: Float?
+        val nudeScore: Float?,
+        // 9.5: top score of every NudeNet class on this tile
+        // (empty when the verifier did not run on it).
+        val nudeTopScores: FloatArray = FloatArray(0)
     )
 
     @Volatile var lastBlockDecision: BlockDecisionInfo? = null
+        private set
+
+    /** 9.5 scan-log diagnostic: best near miss on the last
+     *  scan -- a tile the screener nominated (>= 0.35) that
+     *  did NOT block -- so thresholds can be tuned from data.
+     *  The tile with the highest explicit-class top score is
+     *  kept, with that tile's own scores. Null when the scan
+     *  blocked or no tile reached the screener gate. */
+    @Volatile var lastNearMiss: BlockDecisionInfo? = null
         private set
 
     /** Why the verifier failed to load, for a user-visible toast. */
@@ -197,6 +209,7 @@ class NsfwClassifier(context: Context) {
                 lastScanInstantConfirmed = false
                 lastBlockRule = null
                 lastBlockDecision = null
+                lastNearMiss = null
                 lastScreenerScore = 0f
                 return 0f
             }
@@ -232,6 +245,8 @@ class NsfwClassifier(context: Context) {
             var bestTile: BlockDecisionInfo? = null
             var hentaiTile: BlockDecisionInfo? = null
             var explicitTile: BlockDecisionInfo? = null
+            var nearTile: BlockDecisionInfo? = null
+            var nearTop = -1f
             val side = minOf(w, h)
             if (side < 64) {
                 best = classify(scaledFrame)
@@ -239,17 +254,21 @@ class NsfwClassifier(context: Context) {
                     maxHentai = lastTileHentai
                     var nudeScore: Float? = null
                     var nudeClass = -1
+                    var nudeTops = FloatArray(0)
                     if (best >= SCREEN_THRESHOLD) {
                         nudeScore = verify(scaledFrame, "full")
                         if (nudeScore != null) {
                             explicit = nudeScore
                             nudeClass = verifier?.lastExplicitClass ?: -1
                             explicitClass = nudeClass
+                            nudeTops = verifier?.lastTopScores?.copyOf()
+                                ?: FloatArray(0)
                         }
                     }
                     val record = BlockDecisionInfo(
                         "full", lastTileScores.copyOf(), best,
-                        nudeClass, nudeScore)
+                        nudeClass, nudeScore, nudeTops)
+                    if (nudeScore != null) nearTile = record
                     bestTile = record
                     hentaiTile = record
                     if (explicit > 0f) explicitTile = record
@@ -264,8 +283,7 @@ class NsfwClassifier(context: Context) {
                     // matched first: a square frame's only tile is
                     // the full frame, and the center tile stays
                     // center even when its offset is 0. The
-                    // verifier's class-3 edge threshold and the
-                    // scan log both rely on this naming.
+                    // scan log relies on this naming.
                     val tileName = when {
                         long == side -> "full"
                         start == (long - side) / 2 ->
@@ -288,16 +306,32 @@ class NsfwClassifier(context: Context) {
                             val tileScores = lastTileScores.copyOf()
                             var nudeScore: Float? = null
                             var nudeClass = -1
+                            var nudeTops = FloatArray(0)
                             if (score >= SCREEN_THRESHOLD) {
                                 nudeScore = verify(t, tileName)
-                                if (nudeScore != null)
+                                if (nudeScore != null) {
                                     nudeClass =
                                         verifier?.lastExplicitClass ?: -1
+                                    nudeTops = verifier?.lastTopScores
+                                        ?.copyOf() ?: FloatArray(0)
+                                }
                                 if (BuildConfig.DEBUG) Log.d(TAG, "tile $tileName screen=$score nude=$nudeScore ms=${(System.nanoTime()-t0)/1000000}")
                             }
                             val record = BlockDecisionInfo(
                                 tileName, tileScores, score,
-                                nudeClass, nudeScore)
+                                nudeClass, nudeScore, nudeTops)
+                            if (nudeScore != null) {
+                                // Near-miss candidate: highest
+                                // explicit-class top on any tile.
+                                var top = 0f
+                                for (c in intArrayOf(2, 3, 4, 6, 14))
+                                    if (c < nudeTops.size &&
+                                        nudeTops[c] > top) top = nudeTops[c]
+                                if (top > nearTop) {
+                                    nearTop = top
+                                    nearTile = record
+                                }
+                            }
                             if (best == null || score > best) {
                                 best = score
                                 bestTile = record
@@ -334,6 +368,7 @@ class NsfwClassifier(context: Context) {
             lastScreenerScore = best ?: 0f
             lastBlockRule = null
             lastBlockDecision = null
+            lastNearMiss = null
             if (effective != null) {
                 if (verifier == null || verifierBroken) {
                     lastScanInstantConfirmed = effective >= HIGH_THRESHOLD
@@ -353,6 +388,10 @@ class NsfwClassifier(context: Context) {
                     lastBlockDecision = hentaiTile
                 } else {
                     effective = minOf(effective, BLOCK_THRESHOLD - 0.01f)
+                    // Screener nominated a tile but nothing
+                    // blocked: keep it as a near miss for the
+                    // debug scan log (threshold tuning data).
+                    lastNearMiss = nearTile
                 }
             }
 

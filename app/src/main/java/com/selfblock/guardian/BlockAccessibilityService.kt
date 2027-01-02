@@ -537,9 +537,18 @@ class BlockAccessibilityService : AccessibilityService() {
             // Capture the rule now; later scans overwrite it.
             val blockRule = model.lastBlockRule
             val blockDecision = model.lastBlockDecision
+            val nearMiss = model.lastNearMiss
             val screenerScore = model.lastScreenerScore
             val now = System.currentTimeMillis()
             if (score < NsfwClassifier.BLOCK_THRESHOLD) {
+                // 9.5 debug: log near misses (screener >= 0.35,
+                // not blocked) with every NudeNet class top, so
+                // thresholds can be tuned from data. New frames
+                // only; appendScanLog throttles repeats.
+                if (BuildConfig.DEBUG && nearMiss != null &&
+                    model.lastScanWasNewFrame) {
+                    appendScanLog(fg, "NEAR_MISS", nearMiss, scanMs)
+                }
                 imagePositiveStreak = 0
                 imagePositivePackage = ""
                 imageFirstPositiveAt = 0L
@@ -672,10 +681,21 @@ class BlockAccessibilityService : AccessibilityService() {
         } catch (_: Throwable) { }
     }
 
+    // 9.5: last near-miss signature/time, to throttle repeats.
+    private var lastNearMissKey = ""
+    private var lastNearMissAt = 0L
+
     /** 7.9 scan log: one text line per image block, last 50
      *  kept, in its own prefs file so Help can copy it later.
      *  Scores are the triggering tile's own (see
-     *  NsfwClassifier.BlockDecisionInfo). No images, ever. */
+     *  NsfwClassifier.BlockDecisionInfo). No images, ever.
+     *  9.5: each line also carries the top score of every
+     *  NudeNet class (tops=), and NEAR_MISS lines (screener
+     *  >= 0.35, not blocked) share the same list so the
+     *  existing Copy scan log button copies them too. A
+     *  near miss with the same app/tile/rounded scores as
+     *  the previous one within 60s is skipped, so a static
+     *  screen cannot flood the 50 lines and evict blocks. */
     private fun appendScanLog(
         fg: String,
         rule: String,
@@ -688,6 +708,20 @@ class BlockAccessibilityService : AccessibilityService() {
                 "${decision.nudeClass}:" +
                     String.format(Locale.US, "%.3f", decision.nudeScore)
             else "none"
+            val tops = if (decision.nudeTopScores.isNotEmpty())
+                decision.nudeTopScores.indices.joinToString(",") { i ->
+                    "$i:" + String.format(
+                        Locale.US, "%.3f", decision.nudeTopScores[i])
+                }
+            else "none"
+            if (rule == "NEAR_MISS") {
+                val key = fg + "|" + decision.tile + "|" + tops
+                val nowMs = System.currentTimeMillis()
+                if (key == lastNearMissKey &&
+                    nowMs - lastNearMissAt < 60_000L) return
+                lastNearMissKey = key
+                lastNearMissAt = nowMs
+            }
             val entry = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
                 .format(Date()) +
                 " | v${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE})" +
@@ -700,6 +734,7 @@ class BlockAccessibilityService : AccessibilityService() {
                         " porn=%.3f sexy=%.3f screen=%.3f",
                     s[0], s[1], s[2], s[3], s[4], decision.screenScore) +
                 " | nude=$nude" +
+                " | tops=$tops" +
                 " | scan=${scanMs}ms"
             val prefs = getSharedPreferences("scan_log_prefs", MODE_PRIVATE)
             val old = prefs.getString("entries", "") ?: ""
